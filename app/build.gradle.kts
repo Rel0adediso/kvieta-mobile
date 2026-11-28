@@ -4,6 +4,11 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val releaseKeystore = providers.gradleProperty("KVIETA_KEYSTORE_PATH").map { rootProject.file(it) }
+val releaseStorePassword = providers.gradleProperty("KVIETA_KEYSTORE_PASSWORD")
+val releaseKeyAlias = providers.gradleProperty("KVIETA_KEY_ALIAS")
+val releaseKeyPassword = providers.gradleProperty("KVIETA_KEY_PASSWORD")
+
 android {
     namespace = "com.kvieta.companion"
     compileSdk = 36
@@ -12,22 +17,19 @@ android {
         applicationId = "com.kvieta.companion"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.0.0-alpha1.3"
+        versionCode = 12
+        versionName = "1.0.0-alpha1.4"
     }
     signingConfigs {
         create("release") {
-            val keystoreFile = rootProject.file("kvieta-release.jks")
-            if (keystoreFile.exists()) {
-                storeFile = keystoreFile
-                storePassword = project.findProperty("KVIETA_KEYSTORE_PASSWORD") as String? ?: "kvieta2026"
-                keyAlias = project.findProperty("KVIETA_KEY_ALIAS") as String? ?: "kvieta"
-                keyPassword = project.findProperty("KVIETA_KEY_PASSWORD") as String? ?: "kvieta2026"
-                enableV1Signing = true
-                enableV2Signing = true
-                enableV3Signing = true
-                enableV4Signing = true
-            }
+            storeFile = releaseKeystore.orNull
+            storePassword = releaseStorePassword.orNull
+            keyAlias = releaseKeyAlias.orNull
+            keyPassword = releaseKeyPassword.orNull
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            enableV4Signing = true
         }
     }
 
@@ -38,10 +40,7 @@ android {
         }
         release {
             isMinifyEnabled = false
-            val releaseSigning = signingConfigs.getByName("release")
-            if (releaseSigning.storeFile != null) {
-                signingConfig = releaseSigning
-            }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     buildFeatures { compose = true }
@@ -49,6 +48,27 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+val verifyReleaseSigning by tasks.registering {
+    doLast {
+        check(releaseKeystore.orNull?.isFile == true &&
+            !releaseStorePassword.orNull.isNullOrBlank() &&
+            !releaseKeyAlias.orNull.isNullOrBlank() &&
+            !releaseKeyPassword.orNull.isNullOrBlank()
+        ) { "Provide the existing release keystore and all KVIETA release signing properties." }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseSigning)
+}
+
+// The production Firebase registration belongs to the release application ID.
+val debugFirebaseConfig = layout.projectDirectory.file("src/debug/google-services.json")
+tasks.matching { it.name == "processDebugGoogleServices" }.configureEach {
+    onlyIf("A Firebase configuration for the debug application is available") {
+        debugFirebaseConfig.asFile.isFile
     }
 }
 

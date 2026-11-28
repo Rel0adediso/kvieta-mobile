@@ -10,7 +10,6 @@ import android.view.View
 import android.widget.RemoteViews
 import com.kvieta.companion.MainActivity
 import com.kvieta.companion.R
-import com.kvieta.companion.connection.DecisionActionReceiver
 import com.kvieta.companion.connection.DeviceIdentity
 
 class KvietaAppWidgetProvider : AppWidgetProvider() {
@@ -84,18 +83,10 @@ class KvietaAppWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_time_text, timeStr)
                 views.setTextViewText(R.id.widget_subtext, if (snapshot.stale) "Çevrimdışı (Eski veri)" else "Canlı Eşitlendi")
 
-                // Lock button if PC is currently active and can lock
+                // Session controls are available on the app's authenticated screen.
                 if (snapshot.canLockRemotely && !snapshot.isRemotelyLocked) {
                     views.setViewVisibility(R.id.widget_action_lock, View.VISIBLE)
-                    val lockIntent = Intent(context, DecisionActionReceiver::class.java).apply {
-                        action = DecisionActionReceiver.ACTION_SESSION_ACTION
-                        putExtra(DecisionActionReceiver.EXTRA_SESSION_COMMAND, "lock")
-                    }
-                    val lockPendingIntent = PendingIntent.getBroadcast(
-                        context, 102, lockIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    views.setOnClickPendingIntent(R.id.widget_action_lock, lockPendingIntent)
+                    views.setOnClickPendingIntent(R.id.widget_action_lock, openAppPendingIntent)
                 } else {
                     views.setViewVisibility(R.id.widget_action_lock, View.GONE)
                 }

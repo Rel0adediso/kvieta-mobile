@@ -63,6 +63,9 @@
     <string name="request_notification_channel">Time requests</string>
     <string name="request_notification_title">New Kvieta time request</string>
     <string name="request_notification_body">%1$d additional minutes requested</string>
+    <string name="widget_open_controls">Controls</string>
+    <string name="biometric_prompt_save_plan">Save schedule</string>
+    <string name="device_auth_required">Set a screen lock on this phone to approve this action.</string>
     <string name="week_title">Last 7 days</string>
     <string name="week_total">Total: %1$s</string>
     <string name="focus_remaining">Focus remaining: %1$s</string>

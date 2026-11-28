@@ -36,7 +36,7 @@ Sürüm notları, sağlama toplamları ve dosyalar [Kvieta Mobil Alpha 1.3 sür�
 | Özellik | Rol | Deneyim |
 |---|---|---|
 | **Uzaktan Oturum Kontrolü** | Masadan ayrıldığınızda | Tek dokunuşla bilgisayarınızı kilitleyin veya sakin bir mola başlatın. |
-| **Ek Süre Onayları** | Süre taleplerini yanıtlama | Bilgisayardan gelen ek süre isteklerini biyometri veya PC PIN'i ile onaylayın. |
+| **Ek Süre Onayları** | Süre taleplerini yanıtlama | Bilgisayardan gelen ek süre isteklerini uygulamada inceleyin ve telefonun ekran kilidiyle onaylayın. |
 | **Canlı Kullanım Panosu** | Ekran süresini görünür kılma | Kalan günlük süreyi, mevcut odak modunu ve kategori dağılımını görün. |
 | **Web Guard Yönetimi** | Dikkat dağıtıcı siteleri filtreleme | Alan adı kısıtlamalarını ve koruma kurallarını uzaktan düzenleyin. |
 
@@ -46,7 +46,7 @@ Sürüm notları, sağlama toplamları ve dosyalar [Kvieta Mobil Alpha 1.3 sür�
 |---|---|
 | **Kullanımı İzleme** | Canlı oturum durumu, kalan günlük süre ve en çok kullanılan uygulamaların dökümü. |
 | **Uzaktan Kontrol** | Masaya dönmeden tek dokunuşla oturumu kilitleme, mola verme ve devam ettirme. |
-| **Talep Onaylama** | Biyometrik parmak izi okuyucu veya Windows yönetici PIN'i (PBKDF2-SHA256) ile güvenli onay. |
+| **Talep Onaylama** | Ekran kilidi veya desteklenen PIN doğrulamasıyla güvenli onay. |
 | **Hızlı Eşleştirme** | Wi-Fi veya şifreli güvenli röle üzerinden masaüstündeki QR kodu kamera ile tarayarak bağlanma. |
 | **Gizliliği Koruma** | Cihaz anahtarları Android Keystore içinde saklanır; uçtan uca şifreleme ve sıfır bulut kaydı. |
 | **Sakin Uyum** | Açık/koyu tema uyumu, dinamik sistem kenar boşlukları ve nazik dokunsal geri bildirimler. |
@@ -61,10 +61,10 @@ Sürüm notları, sağlama toplamları ve dosyalar [Kvieta Mobil Alpha 1.3 sür�
 ## Alpha 1.3 ile Gelen Yenilikler
 
 - **Anlık Push Bildirimleri**: Firebase Cloud Messaging (FCM) ve Cloudflare Relay ile cihaz kilitliyken bile anlık (alt-saniye) ek süre bildirimleri.
-- **Bildirim Çekmecesinden Hızlı Onay**: Uygulamayı açmaya gerek kalmadan doğrudan bildirim üzerinden tek dokunuşla süre onaylama veya reddetme.
+- **Ek Süre Bildirimi**: Süre talebini incelemek ve yanıtlamak için bildirime dokunup uygulamayı açın.
 - **Uygulama İçi Otomatik Güncelleme**: GitHub Releases API ile sıfır maliyetli yeni sürüm denetimi ve tek tıkla APK indirme.
 - **Kriptografik İmzalı APK**: RSA-4096 anahtarı ve modern V1, V2, V3, V4 imzalama şemalarıyla korunan dağıtım paketleri.
-- **Biyometrik veya PIN Doğrulaması**: Ek süre onaylarında parmak izi veya PC PIN'i seçeneği.
+- **Cihaz Doğrulaması**: Ek süre ve oturum işlemlerinde telefonun ekran kilidi veya desteklenen PIN doğrulaması kullanılabilir.
 - **Kvieta Temalı PIN Diyaloğu**: Yumuşak animasyonlara ve duyarlı hata yönetimine sahip özel PIN arayüzü.
 - **Hızlı QR Kod Tarayıcısı**: Fener desteği ve manuel kod girişi yedeği sunan kamera tarayıcısı.
 - **Uzaktan Kilit ve Mola Senkronizasyonu**: Hızlandırılmış durum bildirimleri ve gerçek zamanlı oturum senkronizasyonu.
@@ -88,9 +88,11 @@ Testleri ve lint kontrollerini çalıştırmak için:
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug
 ```
 
+Alpha 1.4, kalıcı sürüm imzalama anahtarına geçer. Alpha 1.3 veya daha eski bir sürüm kullanıyorsanız eski uygulamayı kaldırın, yeni APK’yı kurun ve telefonu Windows’taki Kvieta ile yeniden eşleştirin.
+
 ## Güvenlik Modeli
 
-Kvieta Mobil, Windows için Kvieta uygulamasına yetkilendirilmiş bir eşlikçi olarak çalışır. Onaylar kriptografik olarak imzalanır, sorgu-cevap (challenge-response) protokolüyle denetlenir ve Windows bilgisayarı tarafından doğrulanır. Onay verebilmek için telefona fiziksel erişim ve biyometri ya da PIN gereklidir.
+Kvieta Mobil, Windows için Kvieta uygulamasına yetkilendirilmiş bir eşlikçi olarak çalışır. Bildirim ve widget, talepleri ve oturum kontrollerini uygulamada açar. Uygulama yerel yetkilendirme için telefonun ekran kilidini veya desteklenen PIN doğrulamasını kullanır. Aile politikası değişikliklerinde Guardian, komuta bağlı PIN kanıtını doğrular.
 
 ## Geliştirme Yaklaşımı
 

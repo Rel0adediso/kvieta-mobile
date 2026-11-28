@@ -1,6 +1,11 @@
 package com.kvieta.companion.ui
 
+import android.app.Activity
+import android.app.KeyguardManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -34,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvieta.companion.R
 import com.kvieta.companion.connection.*
+import com.kvieta.companion.security.BiometricHelper
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
@@ -50,17 +56,68 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
     var confirmForget by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(Instant.now()) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val activity = context as? android.app.Activity
+    val activity = context as? Activity
     val authTitleAction = stringResource(R.string.biometric_prompt_remote_action)
     val authTitleTime = stringResource(R.string.biometric_prompt_grant_time)
     val authTitleRule = stringResource(R.string.biometric_prompt_save_rule)
+    val authTitlePlan = stringResource(R.string.biometric_prompt_save_plan)
     val authTitleWebGuard = stringResource(R.string.biometric_prompt_web_guard)
     val authSubtitle = stringResource(R.string.biometric_prompt_subtitle)
     val usePinText = stringResource(R.string.use_pin_instead)
     val cancelText = stringResource(R.string.pin_cancel)
     var pendingAuthAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var deviceAuthAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var authenticationUnavailable by remember { mutableStateOf(false) }
     var guardianPolicyAction by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    val deviceCredentialLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val action = deviceAuthAction
+        deviceAuthAction = null
+        if (result.resultCode == Activity.RESULT_OK) action?.invoke()
+    }
+    val requestAuthentication: (String, () -> Unit) -> Unit = { title, action ->
+        val snapshot = model.snapshot
+        val hasAdminPin = snapshot?.hasAdminPin == true
+        val hasVerifiablePin = hasAdminPin && !snapshot?.adminPinSalt.isNullOrBlank() &&
+            !snapshot?.adminPinHash.isNullOrBlank() && (snapshot?.adminPinIterations ?: 0) > 0
+        val secureActivity = activity?.takeIf { BiometricHelper.isDeviceSecure(it) }
+        val requireDeviceAuth = secureActivity != null &&
+            (model.biometricAuthEnabled || hasAdminPin && !hasVerifiablePin)
+
+        when {
+            requireDeviceAuth && !hasVerifiablePin && Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> {
+                @Suppress("DEPRECATION")
+                val confirmation = secureActivity?.getSystemService(KeyguardManager::class.java)
+                    ?.createConfirmDeviceCredentialIntent(title, authSubtitle)
+                if (confirmation == null) authenticationUnavailable = true
+                else if (deviceAuthAction == null) {
+                    deviceAuthAction = action
+                    deviceCredentialLauncher.launch(confirmation)
+                }
+            }
+            requireDeviceAuth -> BiometricHelper.authenticate(
+                activity = requireNotNull(secureActivity),
+                title = title,
+                subtitle = authSubtitle,
+                negativeButtonText = if (hasVerifiablePin) usePinText else cancelText,
+                allowDeviceCredential = !hasVerifiablePin,
+                allowBiometrics = model.biometricAuthEnabled,
+                onSuccess = action,
+                onUsePin = {
+                    if (hasVerifiablePin) {
+                        pendingAuthAction = action
+                        showPinDialog = true
+                    }
+                }
+            )
+            hasVerifiablePin -> {
+                pendingAuthAction = action
+                showPinDialog = true
+            }
+            hasAdminPin -> authenticationUnavailable = true
+            else -> action()
+        }
+    }
     LaunchedEffect(Unit) { while (true) { delay(15000); now = Instant.now() } }
     BackHandler(settings) { settings = false }
     val busy = model.refreshing || model.decisionStatus == DecisionStatus.SENDING
@@ -109,36 +166,6 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
                     modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.qr_reconnect)) }
             }
         }
-        val requestAuthentication: (String, () -> Unit) -> Unit = { title, action ->
-            val hasAdminPin = model.snapshot?.hasAdminPin == true
-            val canUseBiometric = model.biometricAuthEnabled && activity != null &&
-                com.kvieta.companion.security.BiometricHelper.isDeviceSecure(activity)
-
-            if (canUseBiometric) {
-                com.kvieta.companion.security.BiometricHelper.authenticate(
-                    activity = activity!!,
-                    title = title,
-                    subtitle = authSubtitle,
-                    negativeButtonText = if (hasAdminPin) usePinText else cancelText,
-                    onSuccess = action,
-                    onUsePin = {
-                        if (hasAdminPin) {
-                            pendingAuthAction = action
-                            showPinDialog = true
-                        } else {
-                            action()
-                        }
-                    },
-                    onCancel = {}
-                )
-            } else if (hasAdminPin) {
-                pendingAuthAction = action
-                showPinDialog = true
-            } else {
-                action()
-            }
-        }
-
         val safeSessionAction: (String) -> Unit = { cmd ->
             requestAuthentication(authTitleAction) {
                 model.submitSessionAction(cmd)
@@ -146,12 +173,8 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
         }
 
         val safeDecision: (TimeRequest, Boolean, Int?) -> Unit = { req, approve, minutes ->
-            if (approve) {
-                requestAuthentication(authTitleTime) {
-                    model.decide(req, true, minutes)
-                }
-            } else {
-                model.decide(req, false, minutes)
+            requestAuthentication(authTitleTime) {
+                model.decide(req, approve, minutes)
             }
         }
 
@@ -168,7 +191,6 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
             }
         }
 
-        val authTitleWebGuard = stringResource(R.string.biometric_prompt_web_guard)
         val safeWebGuardChange: (Boolean?, Boolean?, List<String>?, String?, String?) -> Unit = { enabled, safeSearch, domains, act, dom ->
             if (family) {
                 if (canEditFamilyPolicy) guardianPolicyAction = { pin ->
@@ -186,7 +208,9 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
             planSaving = model.planSaving, planSaved = model.planSaved, onPlanSave = { plan ->
                 if (family) {
                     if (canEditFamilyPolicy) guardianPolicyAction = { pin -> model.submitPlan(plan, pin) }
-                } else model.submitPlan(plan)
+                } else requestAuthentication(authTitlePlan) {
+                    model.submitPlan(plan)
+                }
             },
             remoteActionExecuting = model.remoteActionExecuting, remoteActionMessage = model.remoteActionMessage,
             onSessionAction = safeSessionAction, ruleSaving = model.ruleSaving,
@@ -253,7 +277,10 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
                     }
                     Switch(
                         checked = model.biometricAuthEnabled,
-                        onCheckedChange = { model.updateBiometricAuth(it) }
+                        onCheckedChange = { enabled ->
+                            if (enabled) model.updateBiometricAuth(true)
+                            else requestAuthentication(authTitleAction) { model.updateBiometricAuth(false) }
+                        }
                     )
                 }
                 HorizontalDivider()
@@ -274,9 +301,16 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
         dismissButton = { TextButton(onClick = { confirmForget = false }) { Text(stringResource(R.string.link_cancel)) } })
     if (model.replacementInvite != null) AlertDialog(onDismissRequest = model::cancelReplacement,
         title = { Text(stringResource(R.string.qr_replace_title)) },
-        text = { Text(stringResource(R.string.qr_replace_body)) },
+        text = { Text(stringResource(if (model.saved) R.string.qr_replace_body else R.string.qr_pair_confirm_body)) },
         confirmButton = { TextButton(onClick = model::confirmReplacement) { Text(stringResource(R.string.link_connect)) } },
         dismissButton = { TextButton(onClick = model::cancelReplacement) { Text(stringResource(R.string.link_cancel)) } })
+    if (authenticationUnavailable) AlertDialog(
+        onDismissRequest = { authenticationUnavailable = false },
+        text = { Text(stringResource(R.string.device_auth_required)) },
+        confirmButton = {
+            TextButton(onClick = { authenticationUnavailable = false }) { Text(stringResource(R.string.understood)) }
+        }
+    )
     guardianPolicyAction?.let { action ->
         KvietaPinDialog(
             onDismiss = { guardianPolicyAction = null },

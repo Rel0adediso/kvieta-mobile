@@ -54,25 +54,10 @@ object RequestPolling {
         val intent = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-        fun createActionPendingIntent(approve: Boolean, minutes: Int?): PendingIntent {
-            val actionIntent = Intent(context, DecisionActionReceiver::class.java).apply {
-                action = DecisionActionReceiver.ACTION_DECISION
-                putExtra(DecisionActionReceiver.EXTRA_REQUEST_ID, request.id)
-                putExtra(DecisionActionReceiver.EXTRA_APPROVE, approve)
-                if (minutes != null) putExtra(DecisionActionReceiver.EXTRA_MINUTES, minutes)
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val reqCode = if (approve) (request.id.hashCode() * 31 + (minutes ?: 0)) else (request.id.hashCode() * 31 + 999)
-            return PendingIntent.getBroadcast(context, reqCode, actionIntent, flags)
-        }
-
         val notification = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_kvieta)
             .setContentTitle(context.getString(R.string.request_notification_title))
             .setContentText(context.getString(R.string.request_notification_body, request.requestedMinutes))
             .setContentIntent(intent).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(0, "+15 dk", createActionPendingIntent(true, 15))
-            .addAction(0, "+30 dk", createActionPendingIntent(true, 30))
-            .addAction(0, context.getString(R.string.request_reject), createActionPendingIntent(false, null))
             .build()
         if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context,
             android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return@withContext true

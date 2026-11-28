@@ -28,12 +28,6 @@
                 <data android:scheme="kvieta-companion" android:host="pair" />
             </intent-filter>
         </activity>
-        <receiver android:name=".connection.DecisionActionReceiver" android:exported="false">
-            <intent-filter>
-                <action android:name="com.kvieta.companion.ACTION_DECISION" />
-                <action android:name="com.kvieta.companion.ACTION_SESSION_ACTION" />
-            </intent-filter>
-        </receiver>
         <receiver
             android:name=".widget.KvietaAppWidgetProvider"
             android:exported="true">

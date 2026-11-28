@@ -125,14 +125,9 @@ class ConnectionModel @JvmOverloads constructor(application: Application,
     fun connectInvite(value: String) {
         viewModelScope.launch {
             initialized.await()
-            if (decisionStatus == DecisionStatus.SENDING) return@launch
-            if (saved) {
-                if (runCatching { PairingInvite.parse(value) }.isSuccess) replacementInvite = value
-                return@launch
-            }
-            if (requestJob?.isActive == true) return@launch
-            edit(value)
-            connect()
+            if (decisionStatus == DecisionStatus.SENDING || !saved && requestJob?.isActive == true ||
+                replacementInvite != null) return@launch
+            if (runCatching { PairingInvite.parse(value) }.isSuccess) replacementInvite = value
         }
     }
 
@@ -144,6 +139,12 @@ class ConnectionModel @JvmOverloads constructor(application: Application,
         if (runCatching { PairingInvite.parse(invitation) }.isFailure) {
             replacementInvite = null
             status = LinkStatus.INVALID
+            return
+        }
+        if (!saved) {
+            replacementInvite = null
+            edit(invitation)
+            connect()
             return
         }
         requestJob?.cancel()
@@ -176,18 +177,18 @@ class ConnectionModel @JvmOverloads constructor(application: Application,
                 pairingAddress = invite.relay?.origin ?: invite.connection.origin
                 try {
                     if (invite.relay != null) {
-                        // Save the relay identity before the first fetch so a process restart can resume.
-                        // DeviceIdentity uses a small encrypted preferences write here; keeping it inline also
-                        // makes the state transition atomic from Compose's point of view.
-                        identity.saveRemote(invite.relay)
-                        active = null
                         status = LinkStatus.WAITING
                         var last: Exception? = null
                         while (System.currentTimeMillis() / 1000 < invite.expires) {
                             try {
                                 val received = withContext(Dispatchers.IO) {
-                                    readRelay(invite.relay, identity.remoteSequence(), identity::acceptRemoteSequence)
+                                    var sequence: Long? = null
+                                    val snapshot = readRelay(invite.relay, 0) { sequence = it }
+                                    identity.saveRemote(invite.relay)
+                                    sequence?.let(identity::acceptRemoteSequence)
+                                    snapshot
                                 }
+                                active = null
                                 accept(received)
                                 saved = true
                                 input = ""

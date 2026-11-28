@@ -78,7 +78,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Quick Remote Action: Lock -->
+        <!-- Open authenticated session controls -->
         <TextView
             android:id="@+id/widget_action_lock"
             android:layout_width="wrap_content"
@@ -87,7 +87,7 @@
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
-            android:text="Kilitle"
+            android:text="@string/widget_open_controls"
             android:textColor="#EF4444"
             android:textSize="12sp"
             android:textStyle="bold" />

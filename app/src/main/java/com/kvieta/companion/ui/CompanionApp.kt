@@ -80,7 +80,11 @@ fun CompanionApp(
                 !connection.ready -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 connection.saved -> ConnectionScreen(connection, onBack = {}, onScanQr = onScanQr,
                     showBack = false, onEnableNotifications = onEnableNotifications, notificationsEnabled = notificationsEnabled)
-                connecting -> ConnectionScreen(connection, onBack = { connecting = false }, onScanQr = onScanQr, startWithManualInput = manualRequested)
+                connecting || connection.replacementInvite != null ->
+                    ConnectionScreen(connection, onBack = {
+                        connection.cancelReplacement()
+                        connecting = false
+                    }, onScanQr = onScanQr, startWithManualInput = manualRequested)
                 else -> Welcome(onConnect = { manualRequested = true; connecting = true }, onScanQr = onScanQr)
             }
         }

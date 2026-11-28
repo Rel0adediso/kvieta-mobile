@@ -1,4 +1,4 @@
-name: Build and Sign Release APK
+name: Build Android APK
 
 on:
   push:
@@ -9,57 +9,115 @@ on:
       - 'docs/**'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
           cache: 'gradle'
 
-      - name: Setup Release Keystore
+      - name: Test Android app
+        run: bash ./gradlew testDebugUnitTest assembleDebug --stacktrace
+
+  sign:
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    needs: test
+    environment: android-release-signing
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Build signed release APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KVIETA_KEYSTORE_BASE64 }}
+          ORG_GRADLE_PROJECT_KVIETA_KEYSTORE_PASSWORD: ${{ secrets.KVIETA_KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_KVIETA_KEY_ALIAS: ${{ secrets.KVIETA_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_KVIETA_KEY_PASSWORD: ${{ secrets.KVIETA_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > kvieta-release.jks
-          else
-            keytool -genkeypair -v \
-              -keystore kvieta-release.jks \
-              -alias kvieta \
-              -keyalg RSA \
-              -keysize 4096 \
-              -validity 10000 \
-              -storepass kvieta2026 \
-              -keypass kvieta2026 \
-              -dname "CN=Kvieta, OU=Mobile, O=Kvieta Open Source, L=Istanbul, C=TR"
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Set KVIETA_KEYSTORE_BASE64 to the existing release keystore}"
+          : "${ORG_GRADLE_PROJECT_KVIETA_KEYSTORE_PASSWORD:?Set KVIETA_KEYSTORE_PASSWORD}"
+          : "${ORG_GRADLE_PROJECT_KVIETA_KEY_ALIAS:?Set KVIETA_KEY_ALIAS}"
+          : "${ORG_GRADLE_PROJECT_KVIETA_KEY_PASSWORD:?Set KVIETA_KEY_PASSWORD}"
+          umask 077
+          signing_dir="$(mktemp -d "$RUNNER_TEMP/kvieta-signing.XXXXXX")"
+          trap 'rm -f -- "$signing_dir/release.p12"; rmdir -- "$signing_dir"' EXIT
+          export ORG_GRADLE_PROJECT_KVIETA_KEYSTORE_PATH="$signing_dir/release.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ORG_GRADLE_PROJECT_KVIETA_KEYSTORE_PATH"
+          unset KEYSTORE_BASE64
+          bash ./gradlew --no-daemon assembleRelease --stacktrace
+
+      - name: Verify the release signing certificate
+        run: |
+          set -euo pipefail
+          apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          verified="$("$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk)"
+          signer="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' <<< "$verified")"
+          # Stable signing identity for Alpha 1.4 and later.
+          expected=4819a7154993444319026c021d7e4b5b52dd1f188be5cc6812fa7ebd22b18e17
+          if [[ "${signer,,}" != "$expected" ]]; then
+            echo "::error::The APK does not match the permanent Kvieta Mobile release certificate."
+            exit 1
           fi
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Build Release APK
-        run: ./gradlew assembleRelease --stacktrace
-
-      - name: Upload Release APK artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kvieta-mobile-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
 
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+  publish:
+    if: github.ref_type == 'tag'
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed release APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          files: app/build/outputs/apk/release/*.apk
-          generate_release_notes: true
+          name: kvieta-mobile-release-apk
+
+      - name: Publish tagged APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets \
+                --jq '.assets[].name' | grep -Fxq app-release.apk; then
+              gh release upload "$GITHUB_REF_NAME" app-release.apk --repo "$GITHUB_REPOSITORY"
+            fi
+          else
+            options=(--verify-tag --generate-notes)
+            if [[ "$GITHUB_REF_NAME" == alpha-1.4 ]]; then
+              options+=(--notes 'Alpha 1.4 begins permanent signing. If you have Alpha 1.3 or earlier, uninstall the old app, install this APK, then pair again from Kvieta for Windows. / Alpha 1.3 veya daha eski bir sürüm kullanıyorsanız eski uygulamayı kaldırın, bu APK’yı kurun ve Windows’taki Kvieta ile yeniden eşleştirin.')
+            fi
+            gh release create "$GITHUB_REF_NAME" app-release.apk --repo "$GITHUB_REPOSITORY" "${options[@]}"
+          fi

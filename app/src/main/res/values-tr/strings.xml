@@ -63,6 +63,9 @@
     <string name="request_notification_channel">Süre talepleri</string>
     <string name="request_notification_title">Yeni Kvieta süre talebi</string>
     <string name="request_notification_body">%1$d dakika ek süre isteniyor</string>
+    <string name="widget_open_controls">Kontroller</string>
+    <string name="biometric_prompt_save_plan">Planı kaydet</string>
+    <string name="device_auth_required">Bu işlemi onaylamak için telefonda ekran kilidi ayarla.</string>
     <string name="week_title">Son 7 gün</string>
     <string name="week_total">Toplam: %1$s</string>
     <string name="focus_remaining">Odakta kalan: %1$s</string>

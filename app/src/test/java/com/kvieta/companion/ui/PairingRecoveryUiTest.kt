@@ -88,6 +88,23 @@ class PairingRecoveryUiTest {
         assertNotNull(ConnectionModel::class.java.getConstructor(Application::class.java))
     }
 
+    @Test fun firstInvitationWaitsForConfirmationAndCancelLeavesPhoneUnpaired() {
+        val identity = Identity(null)
+        val model = ConnectionModel(ApplicationProvider.getApplicationContext(), identity)
+        compose.setContent { KvietaTheme { CompanionApp(model, onScanQr = {}) } }
+        compose.waitUntil(5000) { model.ready }
+        compose.runOnIdle { model.connectInvite(invite()) }
+        compose.waitUntil(5000) { model.replacementInvite != null }
+        compose.onNodeWithText("Bu QR ile bağlanılsın mı?").assertExists()
+        compose.onNodeWithText("Vazgeç").performClick()
+        compose.runOnIdle {
+            assertNull(model.replacementInvite)
+            assertFalse(model.saved)
+            assertNull(identity.peer)
+            assertNull(identity.relay)
+        }
+    }
+
     @Test fun invalidInviteDoesNotReplaceSavedConnection() {
         val peer = DesktopConnection("https://192.168.1.50:24882", "AB".repeat(32))
         val identity = Identity(peer)

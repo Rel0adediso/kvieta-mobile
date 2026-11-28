@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.DialogInterface
+import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
@@ -21,6 +22,8 @@ object BiometricHelper {
         title: String,
         subtitle: String = "",
         negativeButtonText: String = "PIN ile Onayla",
+        allowDeviceCredential: Boolean = false,
+        allowBiometrics: Boolean = true,
         onSuccess: () -> Unit,
         onUsePin: () -> Unit = {},
         onCancel: () -> Unit = {}
@@ -42,10 +45,15 @@ object BiometricHelper {
             }
 
             var handled = false
-            builder.setNegativeButton(negativeButtonText, executor) { _: DialogInterface, _: Int ->
-                if (!handled) {
-                    handled = true
-                    onUsePin()
+            if (allowDeviceCredential && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val biometrics = if (allowBiometrics) BiometricManager.Authenticators.BIOMETRIC_STRONG else 0
+                builder.setAllowedAuthenticators(biometrics or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            } else {
+                builder.setNegativeButton(negativeButtonText, executor) { _: DialogInterface, _: Int ->
+                    if (!handled) {
+                        handled = true
+                        onUsePin()
+                    }
                 }
             }
 

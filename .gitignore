@@ -3,6 +3,8 @@
 .idea/
 **/build/
 local.properties
+app/src/debug/google-services.json
 *.jks
 *.keystore
+*.p12
 *.apk

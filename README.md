@@ -61,7 +61,7 @@ The release notes, APK checksums, and assets are available on the [Kvieta Mobil 
 ## New in Kvieta Mobil Alpha 1.3
  
 - **Instant Push Notifications**: Sub-second push delivery for extra-time requests and session updates via Firebase Cloud Messaging (FCM) and Cloudflare Relay even when the screen is locked.
-- **Direct Notification Actions**: Approve or decline extra-time requests directly from the Android notification shade.
+- **Request Notifications**: Open the app from an extra-time notification to review and respond.
 - **In-App Update Checker**: Automated zero-cost GitHub Releases update checks with direct APK download prompts.
 - **Cryptographic Release Signing**: Production APK packaging signed with RSA-4096 (V1, V2, V3, and V4 signing schemes).
 - **Biometric or PIN Verification**: Approve extra-time requests using your phone's fingerprint sensor or your PC PIN.
@@ -90,11 +90,17 @@ Requirements: JDK 17 and Android SDK Platform 36.
 .\gradlew.bat :app:assembleDebug
 ```
 
-Run test suite and lint checks:
+To test push delivery in a debug build, register `com.kvieta.companion.dev` in Firebase and place its configuration in `app/src/debug/google-services.json`.
+
+Run the test suite and lint checks with JDK 21, which also supports Robolectric's Android 36 runtime:
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug
 ```
+
+Alpha 1.4 introduces the permanent release signing key. To move from Alpha 1.3 or earlier, uninstall the old app, install the new APK, and pair the phone again in Kvieta for Windows.
+
+CI checks the signing certificate before uploading an APK. Configure `KVIETA_KEYSTORE_BASE64`, `KVIETA_KEYSTORE_PASSWORD`, `KVIETA_KEY_ALIAS`, and `KVIETA_KEY_PASSWORD` as secrets in the `android-release-signing` GitHub Actions environment. Local release builds read the same password and alias names as Gradle properties and require `KVIETA_KEYSTORE_PATH` to point to the keystore.
 
 <details>
 <summary><strong>Project structure</strong></summary>
@@ -110,7 +116,7 @@ Run test suite and lint checks:
 
 ## Security boundary
 
-Kvieta Mobil acts as an authorized companion to Kvieta for Windows. Approvals are cryptographically signed, challenge-response verified, and origin-checked by the Windows PC. Physical possession of the phone and biometrics or PIN is required to issue approvals.
+Kvieta Mobil acts as an authorized companion to Kvieta for Windows. The notification and widget open the app for requests and session controls. The app uses the phone's screen lock or a supported PIN check for local authorization. Family policy changes require a PIN proof verified by Guardian.
 
 ## Documentation
 
