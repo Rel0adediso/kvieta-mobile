@@ -40,6 +40,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      KVIETA_RELEASE_SIGNER_SHA256: 4819a7154993444319026c021d7e4b5b52dd1f188be5cc6812fa7ebd22b18e17
 
     steps:
       - name: Checkout repository
@@ -71,17 +73,27 @@ jobs:
           export ORG_GRADLE_PROJECT_KVIETA_KEYSTORE_PATH="$signing_dir/release.p12"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ORG_GRADLE_PROJECT_KVIETA_KEYSTORE_PATH"
           unset KEYSTORE_BASE64
+          key_certificate="$(keytool -exportcert -storetype PKCS12 \
+            -keystore "$ORG_GRADLE_PROJECT_KVIETA_KEYSTORE_PATH" \
+            -alias "$ORG_GRADLE_PROJECT_KVIETA_KEY_ALIAS" \
+            -storepass:env ORG_GRADLE_PROJECT_KVIETA_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          if [[ "$key_certificate" != "$KVIETA_RELEASE_SIGNER_SHA256" ]]; then
+            echo "::error::The release keystore does not contain the expected signing certificate."
+            exit 1
+          fi
           bash ./gradlew --no-daemon assembleRelease --stacktrace
 
       - name: Verify the release signing certificate
         run: |
           set -euo pipefail
-          apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          if [[ ! -x "$apksigner" ]]; then
+            sdkmanager 'build-tools;36.0.0'
+          fi
           verified="$("$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk)"
-          signer="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' <<< "$verified")"
-          # Stable signing identity for Alpha 1.4 and later.
-          expected=4819a7154993444319026c021d7e4b5b52dd1f188be5cc6812fa7ebd22b18e17
-          if [[ "${signer,,}" != "$expected" ]]; then
+          signer="$(awk '/^[[:space:]]*Signer.* certificate SHA-256 digest:/ { print tolower($NF) }' <<< "$verified" | sort -u)"
+          printf 'APK signing certificate SHA-256: %s\n' "$signer"
+          if [[ "$signer" != "$KVIETA_RELEASE_SIGNER_SHA256" ]]; then
             echo "::error::The APK does not match the permanent Kvieta Mobile release certificate."
             exit 1
           fi
