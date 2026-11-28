@@ -78,10 +78,8 @@ class PairingRecoveryUiTest {
     }
 
     @Test fun firstScreenLaunchesQrDirectly() {
-        val model = ConnectionModel(ApplicationProvider.getApplicationContext(), Identity(null))
         var scans = 0
-        compose.setContent { KvietaTheme { CompanionApp(model, onScanQr = { scans++ }) } }
-        compose.waitUntil(5000) { model.ready }
+        compose.setContent { KvietaTheme { CompanionApp(onScanQr = { scans++ }) } }
         compose.onNodeWithText("Bilgisayar QR kodunu okut").performScrollTo().performClick()
         assertEquals(1, scans)
         // Production ViewModelProvider still has its required single-Application constructor.
