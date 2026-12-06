@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="family_child_title">Yönetilen çocuk telefonu</string>
+    <string name="family_shares">%1$s · PC %2$d dk · Telefon %3$d dk</string>
+    <plurals name="family_child_remaining">
+        <item quantity="one">Bu telefonda %1$d dakika kaldı</item>
+        <item quantity="other">Bu telefonda %1$d dakika kaldı</item>
+    </plurals>
+    <string name="family_prepaid">Seçili uygulamalar açılırken pencerenin tamamı kotadan düşer. Erken kapatırsan süre geri eklenmez.</string>
+    <string name="family_open">Uygulamalar %1$d:%2$02d daha açık</string>
+    <string name="family_close">Yönetilen uygulamaları kapat</string>
+    <string name="family_minutes">%1$d dk</string>
+    <string name="family_no_quota">Etkin kota yok. Yönetilen uygulamalar askıda kalır.</string>
+    <string name="family_next">Sonraki pay · %1$s · %2$d dk</string>
+    <string name="family_enforcement_error">Android uygulama kurallarını güncelleyemedi. Bir ebeveynden cihazı kontrol etmesini iste.</string>
+    <string name="family_alarm_permission">Alarmlar ve hatırlatıcılara izin ver</string>
+    <string name="family_setup">Ebeveyn kurulumu</string>
+    <string name="family_device_id">Bu telefon kimliğini bilgisayara gir.</string>
+    <string name="family_app_packages">Kurulu uygulamaların paket adlarını göster</string>
+    <string name="family_scan_hint">Bilgisayardaki kota QR kodunu okut</string>
+    <string name="family_code">Kota kodu</string>
+    <string name="family_import">Kotayı uygula</string>
+    <string name="family_parent_confirm">Guardian korumalı PC’nden gelen kodu kullan. İlk kodu telefonu çocuğuna vermeden önce kendin uygula.</string>
+    <string name="family_bad_code">Kota uygulanamadı. Telefon kimliğini, uygulamaları, tarihi ve kodun geldiği PC’yi kontrol et.</string>
+    <string name="family_enter_code">Kota kodunu gir</string>
+</resources>

@@ -9,4 +9,6 @@
     <string name="remaining_ring_description">Remaining share of today’s session allowance</string>
     <string name="qr_connection_hint">Scan the QR code in Kvieta → My phone on your computer.</string>
     <string name="relay_waiting_summary">Waiting for the computer’s first encrypted summary. Keep Kvieta running and both devices connected to the internet.</string>
+    <string name="usage_nav">Usage</string>
+    <string name="update_no_browser">No browser is available to open the update link.</string>
 </resources>

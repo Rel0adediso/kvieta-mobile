@@ -21,13 +21,13 @@ A calm, local-first Android companion for Kvieta on Windows.
 
 Kvieta Mobil is the native Android companion for [Kvieta for Windows](https://github.com/Rel0adediso/Kvieta-app). It brings screen-time awareness, remote session management, and extra-time approvals directly to your pocket while keeping your data and policies on your own devices. No cloud account required.
 
-## Download Kvieta Mobil Alpha 1.3
+## Download Kvieta Mobil Alpha 1.4
 
-[**Download Kvieta Mobil APK for Android**](https://github.com/Rel0adediso/kvieta-mobile/releases/download/alpha-1.3/app-release.apk)
+[**Download Kvieta Mobil APK for Android**](https://github.com/Rel0adediso/kvieta-mobile/releases/download/alpha-1.4/app-release.apk)
 
 Compatible with Android 8.0 (API 26) and newer. Built with Jetpack Compose and Material 3, adhering faithfully to Kvieta's olive-green and warm stone visual language.
 
-The release notes, APK checksums, and assets are available on the [Kvieta Mobil Alpha 1.3 release page](https://github.com/Rel0adediso/kvieta-mobile/releases/tag/alpha-1.3).
+The [Kvieta Mobil Alpha 1.4 release page](https://github.com/Rel0adediso/kvieta-mobile/releases/tag/alpha-1.4) includes the APK and upgrade instructions. To upgrade from Alpha 1.3 or earlier, uninstall the old app, install Alpha 1.4, and pair again.
 
 > **Important:** Kvieta Mobil is an optional companion. All core screen time limits, schedules, and application rules run securely on the Windows PC.
 
@@ -76,11 +76,11 @@ Kvieta Mobil connects directly to your Windows computer over the local network o
 
 ## Project status
 
-**Kvieta Mobil Alpha 1.3 is the current companion preview.**
+**Kvieta Mobil Alpha 1.4 is the current companion preview.**
 
 - Native Android source built with modern Kotlin and Jetpack Compose.
 - Automated unit tests, TLS pinning validation, Keystore cryptography, and UI interaction checks.
-- Compatible with [Kvieta for Windows Alpha 6.4](https://github.com/Rel0adediso/Kvieta-app/releases/tag/kvieta-alpha-6.4).
+- See the [Kvieta for Windows v1.0.1 release notes](https://github.com/Rel0adediso/Kvieta-app/releases/tag/v1.0.1) for pairing and upgrade instructions.
 
 ## Build from source
 

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="family_child_title">Managed child phone</string>
+    <string name="family_shares">%1$s · Computer %2$d min · Phone %3$d min</string>
+    <plurals name="family_child_remaining">
+        <item quantity="one">%1$d minute left on this phone</item>
+        <item quantity="other">%1$d minutes left on this phone</item>
+    </plurals>
+    <string name="family_prepaid">Opening the selected apps reserves the full window. Closing early does not return time.</string>
+    <string name="family_open">Apps open for %1$d:%2$02d</string>
+    <string name="family_close">Close managed apps now</string>
+    <string name="family_minutes">%1$d min</string>
+    <string name="family_no_quota">There is no active quota. Managed apps stay suspended.</string>
+    <string name="family_next">Next allocation · %1$s · %2$d min</string>
+    <string name="family_enforcement_error">Android could not update the managed apps. Ask a parent to check the device.</string>
+    <string name="family_alarm_permission">Enable alarms and reminders</string>
+    <string name="family_setup">Parent setup</string>
+    <string name="family_device_id">Enter this phone ID on the computer.</string>
+    <string name="family_app_packages">Show installed app package names</string>
+    <string name="family_scan_hint">Scan the computer’s quota QR code</string>
+    <string name="family_code">Quota code</string>
+    <string name="family_import">Apply quota</string>
+    <string name="family_parent_confirm">Use a code from your Guardian-protected PC. Apply the first code yourself before handing the phone to your child.</string>
+    <string name="family_bad_code">This quota could not be applied. Check the phone ID, apps, date and originating PC.</string>
+    <string name="family_enter_code">Enter quota code</string>
+</resources>

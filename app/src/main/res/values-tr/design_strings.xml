@@ -9,4 +9,6 @@
     <string name="remaining_ring_description">Bugünkü oturum hakkının kalan oranı</string>
     <string name="qr_connection_hint">Bilgisayarında Kvieta → Telefonum bölümündeki QR’ı okut.</string>
     <string name="relay_waiting_summary">Bilgisayarın ilk şifreli özeti bekleniyor. Kvieta açık, iki cihaz da internete bağlı olsun.</string>
+    <string name="usage_nav">Kullanım</string>
+    <string name="update_no_browser">Güncelleme bağlantısını açacak bir tarayıcı bulunamadı.</string>
 </resources>

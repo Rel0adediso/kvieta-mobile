@@ -6,10 +6,10 @@
     <string name="link_computer">Bilgisayarın</string>
     <string name="link_title">Bilgisayar bağla</string>
     <string name="link_instructions">Bilgisayarda Ayarlar → Gizlilik → Telefonum bölümünü aç ve Android eşlikçi QR kodunu okut.</string>
-    <string name="link_manual">QR okutamıyorum · Daveti elle gir</string>
+    <string name="link_manual">6 haneli kodu gir</string>
     <string name="link_scan_qr">Bilgisayar QR kodunu okut</string>
     <string name="link_scan_prompt">Kamerayı Kvieta\'nın gösterdiği QR koda doğrult</string>
-    <string name="link_input">Bilgisayar daveti</string>
+    <string name="link_input">Eşleştirme kodu</string>
     <string name="link_consent">Yalnızca kendi bilgisayarında gördüğün davetle devam et. Bağlantı, bilgisayardaki onaydan sonra kullanım özetini paylaşır.</string>
     <string name="link_connect">Bağlan</string>
     <string name="link_idle">Bilgisayar daveti bekleniyor.</string>
@@ -35,4 +35,6 @@
     <string name="link_state_expired">Son kayıtta süre dolmuş</string>
     <string name="link_state_outside">Son kayıtta izin verilen saatler dışında</string>
     <string name="link_state_unknown">Oturum durumu bilinmiyor</string>
+    <string name="link_code_help">Bilgisayarda Kvieta > Telefonum bölümünü aç. İki cihaz aynı Wi-Fi ağındayken 6 haneli kodu gir.</string>
+    <string name="link_code_failed">Kod kabul edilmedi. Aynı Wi-Fi ağında olduğunu kontrol et ve bilgisayardan yeni kod al.</string>
 </resources>

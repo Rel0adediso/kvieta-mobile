@@ -6,12 +6,18 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,24 +28,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.kvieta.companion.R
 import com.kvieta.companion.connection.*
 import com.kvieta.companion.security.BiometricHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
@@ -50,9 +61,11 @@ import java.util.Locale
 @Composable
 fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -> Unit)? = null,
     showBack: Boolean = true, onEnableNotifications: (() -> Unit)? = null, notificationsEnabled: Boolean = false,
-    startWithManualInput: Boolean = false) {
-    var manual by rememberSaveable { mutableStateOf(startWithManualInput) }
+    onManualPairing: () -> Unit) {
     var settings by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(model.notificationRequestId) {
+        if (model.notificationRequestId != null) settings = false
+    }
     var confirmForget by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(Instant.now()) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -135,16 +148,7 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
                 }
             }
         }
-        TextButton(onClick = { manual = !manual }, enabled = !busy) { Text(stringResource(R.string.link_manual)) }
-        AnimatedVisibility(manual || onScanQr == null) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(model.input, model::edit, enabled = !busy, label = { Text(stringResource(R.string.link_input)) },
-                    modifier = Modifier.fillMaxWidth(), maxLines = 4)
-                Button(model::connect, enabled = !busy && model.input.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.link_connect))
-                }
-            }
-        }
+        TextButton(onClick = onManualPairing, enabled = !busy) { Text(stringResource(R.string.link_manual)) }
     }
 
     if (model.status == LinkStatus.WAITING) {
@@ -166,61 +170,145 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
                     modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.qr_reconnect)) }
             }
         }
+        val guardianRequired = model.snapshot?.guardianSessionAuthorized == true
+        val canAuthorizeSession = !guardianRequired || model.hasGuardianPairing
         val safeSessionAction: (String) -> Unit = { cmd ->
-            requestAuthentication(authTitleAction) {
+            if (guardianRequired) {
+                if (canAuthorizeSession) guardianPolicyAction = { pin -> model.submitSessionAction(cmd, pin) }
+            } else requestAuthentication(authTitleAction) {
                 model.submitSessionAction(cmd)
             }
         }
 
         val safeDecision: (TimeRequest, Boolean, Int?) -> Unit = { req, approve, minutes ->
-            requestAuthentication(authTitleTime) {
+            if (guardianRequired) {
+                if (canAuthorizeSession) guardianPolicyAction = { pin -> model.decide(req, approve, minutes, pin) }
+            } else requestAuthentication(authTitleTime) {
                 model.decide(req, approve, minutes)
             }
         }
 
         val family = model.snapshot?.mode == "Family"
-        val canEditFamilyPolicy = !family || model.hasGuardianPairing()
-        if (!canEditFamilyPolicy) Text(stringResource(R.string.family_policy_pair_again))
-        if (family && model.familyPolicyRejected) Text(stringResource(R.string.family_policy_rejected))
-
-        val safeAppRuleSave: (String, String, Int) -> Unit = { name, modeStr, limit ->
-            if (family) {
-                if (canEditFamilyPolicy) guardianPolicyAction = { pin -> model.submitAppRule(name, modeStr, limit, pin) }
-            } else requestAuthentication(authTitleRule) {
-                model.submitAppRule(name, modeStr, limit)
-            }
+        val notifiedRequest = model.notificationRequestId
+        if (notifiedRequest != null && !model.refreshing && model.snapshot?.timeRequest?.id != notifiedRequest) {
+            Text(stringResource(R.string.request_notification_unavailable), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = model::dismissTimeRequestNotification) { Text(stringResource(R.string.understood)) }
+        }
+        val canEditFamilyPolicy = !family || model.hasGuardianPairing
+        if (!canEditFamilyPolicy || !canAuthorizeSession) Text(stringResource(R.string.family_policy_pair_again))
+        model.commandStatus?.let { status ->
+            Text(stringResource(when (status) {
+                CommandStatus.SENDING -> R.string.remote_action_executing
+                CommandStatus.SENT -> R.string.command_sent
+                CommandStatus.APPLYING -> R.string.command_applying
+                CommandStatus.APPLIED -> R.string.command_applied
+                CommandStatus.PC_RETRYING -> R.string.command_pc_retrying
+                CommandStatus.EXPIRED -> R.string.command_expired
+                CommandStatus.FAILED -> R.string.command_failed
+                CommandStatus.AWAITING_CONFIRMATION -> R.string.command_awaiting_confirmation
+                CommandStatus.UNCONFIRMED -> R.string.command_unconfirmed
+            }), style = MaterialTheme.typography.bodySmall)
         }
 
-        val safeWebGuardChange: (Boolean?, Boolean?, List<String>?, String?, String?) -> Unit = { enabled, safeSearch, domains, act, dom ->
-            if (family) {
-                if (canEditFamilyPolicy) guardianPolicyAction = { pin ->
-                    model.submitWebGuard(enabled, safeSearch, domains, act, dom, pin)
+        if (model.snapshot?.timeApprover == true) {
+            KvietaPanel {
+                Text(model.snapshot!!.deviceName, style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.approver_role), style = MaterialTheme.typography.titleMedium)
+                val request = model.snapshot?.timeRequest
+                if (request == null) {
+                    Text(stringResource(if (model.snapshot?.roleEnrolled == true) R.string.approver_empty else R.string.approver_waiting))
                 }
-            } else requestAuthentication(authTitleWebGuard) {
-                model.submitWebGuard(enabled, safeSearch, domains, act, dom)
+                Row {
+                    TextButton(onClick = model::refresh, enabled = !model.refreshing) { Text(stringResource(R.string.link_refresh)) }
+                    TextButton(onClick = { settings = true }) { Text(stringResource(R.string.connection_settings)) }
+                }
             }
-        }
-
-        DashboardContent(data = model.snapshot!!, connected = model.status == LinkStatus.CONNECTED,
-            refreshing = model.refreshing, now = now, canDecide = model.remoteAvailable,
-            decisionStatus = model.decisionStatus, onRefresh = model::refresh,
-            onConnection = { settings = true }, onDecision = safeDecision,
-            planSaving = model.planSaving, planSaved = model.planSaved, onPlanSave = { plan ->
+            model.snapshot?.timeRequest?.let { request ->
+                RequestCard(request, model.canSubmitTimeDecision && canAuthorizeSession, model.decisionStatus, now, safeDecision)
+            }
+        } else {
+            val safeAppRuleSave: (String, String, Int) -> Unit = { name, modeStr, limit ->
                 if (family) {
-                    if (canEditFamilyPolicy) guardianPolicyAction = { pin -> model.submitPlan(plan, pin) }
-                } else requestAuthentication(authTitlePlan) {
-                    model.submitPlan(plan)
+                    if (canEditFamilyPolicy) guardianPolicyAction = { pin -> model.submitAppRule(name, modeStr, limit, pin) }
+                } else requestAuthentication(authTitleRule) {
+                    model.submitAppRule(name, modeStr, limit)
                 }
-            },
-            remoteActionExecuting = model.remoteActionExecuting, remoteActionMessage = model.remoteActionMessage,
-            onSessionAction = safeSessionAction, ruleSaving = model.ruleSaving,
-            onAppRuleSave = safeAppRuleSave,
-            webGuardSaving = model.webGuardSaving, webGuardMessage = model.webGuardMessage,
-            onWebGuardChange = safeWebGuardChange)
+            }
+
+            val safeBatchRuleSave: (List<String>, String, Int) -> Unit = { names, mode, limit ->
+                if (family) {
+                    if (canEditFamilyPolicy) guardianPolicyAction = { pin -> model.submitAppRules(names, mode, limit, pin) }
+                } else requestAuthentication(authTitleRule) { model.submitAppRules(names, mode, limit) }
+            }
+
+            val safeWebGuardChange: (Boolean?, Boolean?, List<String>?, String?, String?) -> Unit = { enabled, safeSearch, domains, act, dom ->
+                if (family) {
+                    if (canEditFamilyPolicy) guardianPolicyAction = { pin ->
+                        model.submitWebGuard(enabled, safeSearch, domains, act, dom, pin)
+                    }
+                } else requestAuthentication(authTitleWebGuard) {
+                    model.submitWebGuard(enabled, safeSearch, domains, act, dom)
+                }
+            }
+
+            val safeShortFormChange: (Boolean) -> Unit = { block ->
+                if (family) {
+                    if (canEditFamilyPolicy) guardianPolicyAction = { pin ->
+                        model.submitWebGuard(guardianPin = pin, blockShortFormVideo = block)
+                    }
+                } else requestAuthentication(authTitleWebGuard) { model.submitWebGuard(blockShortFormVideo = block) }
+            }
+
+            model.snapshot?.pendingChange?.let { pending ->
+                KvietaPanel {
+                    Text(stringResource(R.string.personal_pc_pending), style = MaterialTheme.typography.titleMedium)
+                    val date = formatInstant(pending.applyAfterUtc)
+                    Text(stringResource(R.string.personal_pc_pending_time, date))
+                    TextButton(enabled = model.canSubmitCommand, onClick = {
+                        requestAuthentication(authTitlePlan) { model.cancelPendingChange(pending.id) }
+                    }) { Text(stringResource(R.string.personal_pc_pending_cancel)) }
+                }
+            }
+
+            DashboardContent(data = model.snapshot!!, connected = model.status == LinkStatus.CONNECTED,
+                refreshing = model.refreshing, now = now, canDecide = model.canSubmitTimeDecision && canAuthorizeSession,
+                commandAvailable = model.canSubmitCommand,
+                sessionCommandAvailable = model.canSubmitCommand && canAuthorizeSession,
+                notificationRequestId = notifiedRequest,
+                onTabChanged = model::dismissTimeRequestNotification,
+                decisionStatus = model.decisionStatus, onRefresh = model::refresh,
+                onConnection = { settings = true }, onDecision = safeDecision,
+                planSaving = model.planSaving, planSaved = model.planSaved, onPlanSave = { plan ->
+                    if (family) {
+                        if (canEditFamilyPolicy) guardianPolicyAction = { pin -> model.submitPlan(plan, pin) }
+                    } else requestAuthentication(authTitlePlan) {
+                        model.submitPlan(plan)
+                    }
+                },
+                remoteActionExecuting = model.remoteActionExecuting,
+                onSessionAction = safeSessionAction, ruleSaving = model.ruleSaving,
+                onAppRuleSave = safeAppRuleSave,
+                onBatchRuleSave = safeBatchRuleSave,
+                batchRuleAvailable = model.snapshot?.appRuleBatchSupported == true && (!family || canEditFamilyPolicy),
+                webGuardSaving = model.webGuardSaving,
+                onWebGuardChange = safeWebGuardChange,
+                onShortFormChange = safeShortFormChange,
+                onTemporaryAllowanceChange = { allowance, remove ->
+                    if (family && canEditFamilyPolicy) guardianPolicyAction = { pin ->
+                        model.submitTemporaryAllowance(allowance, remove, pin)
+                    }
+                },
+                canEditTemporaryAllowances = canEditFamilyPolicy && model.canSubmitCommand,
+                onRenewFamilyWeek = { total, phone ->
+                    if (family && canEditFamilyPolicy) guardianPolicyAction = { pin -> model.renewFamilyWeek(total, phone, pin) }
+                })
+        }
     } else if (model.status != LinkStatus.IDLE) {
         KvietaPanel {
             if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            if (model.pairingIssue != null) {
+            if (model.localCodeAttempt && model.status == LinkStatus.OFFLINE && !model.saved) {
+                Text(stringResource(R.string.link_code_failed), color = MaterialTheme.colorScheme.error)
+            } else if (model.pairingIssue != null) {
                 Text(stringResource(when (model.pairingIssue) {
                     PairingFailure.NETWORK -> R.string.pair_network_error
                     PairingFailure.CERTIFICATE -> R.string.pair_certificate_error
@@ -250,7 +338,7 @@ fun ConnectionScreen(model: ConnectionModel, onBack: () -> Unit, onScanQr: (() -
     if (settings) AlertDialog(onDismissRequest = { settings = false },
         title = { Text(stringResource(R.string.connection_settings)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(model.snapshot?.deviceName ?: stringResource(R.string.link_computer), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(if (model.remoteEnabled) R.string.remote_ready else R.string.remote_setup_hint))
                 if (model.snapshot?.mode == "Family") {
@@ -380,13 +468,19 @@ fun AppIconBadge(
     size: androidx.compose.ui.unit.Dp = 40.dp,
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(12.dp)
 ) {
-    val imageBitmap = remember(iconBase64) {
-        if (!iconBase64.isNullOrBlank()) {
-            runCatching {
-                val decoded = Base64.decode(iconBase64, Base64.DEFAULT)
-                BitmapFactory.decodeByteArray(decoded, 0, decoded.size)?.asImageBitmap()
-            }.getOrNull()
-        } else null
+    val imageBitmap = key(iconBase64) {
+        produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+            if (!iconBase64.isNullOrBlank()) value = withContext(Dispatchers.Default) {
+                try {
+                    val bytes = Base64.decode(iconBase64, Base64.DEFAULT)
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                    options.inJustDecodeBounds = false
+                    options.inSampleSize = Integer.highestOneBit((maxOf(options.outWidth, options.outHeight) / 128).coerceAtLeast(1))
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+                } catch (_: IllegalArgumentException) { null }
+            }
+        }.value
     }
 
     Surface(
@@ -420,14 +514,39 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
     onAppRuleSave: (String, String, Int) -> Unit = { _, _, _ -> },
     webGuardSaving: Boolean = false, webGuardMessage: String? = null,
     onWebGuardChange: (Boolean?, Boolean?, List<String>?, String?, String?) -> Unit = { _, _, _, _, _ -> },
-    onDecision: (TimeRequest, Boolean, Int?) -> Unit) {
+    onShortFormChange: (Boolean) -> Unit = {},
+    onTemporaryAllowanceChange: (TemporaryAllowance, Boolean) -> Unit = { _, _ -> },
+    canEditTemporaryAllowances: Boolean = false,
+    commandAvailable: Boolean = canDecide || data.mode == "Family",
+    sessionCommandAvailable: Boolean = commandAvailable,
+    notificationRequestId: String? = null,
+    onTabChanged: () -> Unit = {},
+    onRenewFamilyWeek: (Int, Int) -> Unit = { _, _ -> },
+    batchRuleAvailable: Boolean = false,
+    onBatchRuleSave: (List<String>, String, Int) -> Unit = { _, _, _ -> },
+    onDecision: (TimeRequest, Boolean, Int?) -> Unit,
+) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(notificationRequestId) {
+        if (notificationRequestId != null) selectedTab = 0
+    }
+    var applicationSearch by rememberSaveable { mutableStateOf("") }
+    val rulesAndUsage = remember(data.apps, data.appRules) {
+        (data.apps + data.appRules.map { DesktopUsage(it.name, 0, it.dailyLimitMinutes, it.mode) })
+            .distinctBy { it.name.lowercase(Locale.ROOT) }
+    }
     var details by rememberSaveable { mutableStateOf(false) }
     var selectedAppForRule by remember { mutableStateOf<DesktopUsage?>(null) }
+    var selectingApps by rememberSaveable { mutableStateOf(false) }
+    var selectedApps by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var batchDraft by remember { mutableStateOf(emptyList<String>()) }
     var planDraft by remember(data.schedule) { mutableStateOf(data.schedule) }
     BackHandler(details) { details = false }
     val fresh = connected && !data.isStale(now)
     val family = data.mode == "Family"
+    val visibleTab = if (!family && selectedTab == 5) 0 else selectedTab
+    val editingRules = connected && commandAvailable && !ruleSaving
+    val selectingBatch = batchRuleAvailable && selectingApps
 
     if (selectedAppForRule != null) {
         val app = selectedAppForRule!!
@@ -436,11 +555,26 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
             iconBase64 = app.iconBase64,
             initialMode = app.mode,
             initialLimitMinutes = app.limitMinutes ?: 45,
-            saving = ruleSaving,
+            saving = ruleSaving || !commandAvailable || !connected,
             onDismiss = { selectedAppForRule = null },
             onSave = { mode, minutes ->
                 onAppRuleSave(app.name, mode, minutes)
                 selectedAppForRule = null
+            }
+        )
+    }
+    if (batchDraft.isNotEmpty()) {
+        AppRuleDialog(
+            batchCount = batchDraft.size,
+            initialMode = "",
+            initialLimitMinutes = 45,
+            saving = !editingRules || !batchRuleAvailable,
+            onDismiss = { batchDraft = emptyList() },
+            onSave = { mode, minutes ->
+                onBatchRuleSave(batchDraft, mode, minutes)
+                batchDraft = emptyList()
+                selectedApps = emptyList()
+                selectingApps = false
             }
         )
     }
@@ -464,26 +598,29 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
         }
 
         ScrollableTabRow(
-            selectedTabIndex = selectedTab,
+            selectedTabIndex = visibleTab,
             edgePadding = 0.dp,
             containerColor = Color.Transparent,
             divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) }
         ) {
-            val tabTitles = listOf(
+            val tabTitles = buildList {
+                addAll(listOf(
                 stringResource(R.string.tab_today),
                 stringResource(R.string.tab_apps),
                 stringResource(R.string.tab_web),
                 stringResource(R.string.tab_reports),
                 stringResource(R.string.tab_schedule)
-            )
+                ))
+                if (family) add(stringResource(R.string.family_requests_tab))
+            }
             tabTitles.forEachIndexed { index, title ->
                 Tab(
-                    selected = selectedTab == index,
-                    onClick = { selectedTab = index },
+                    selected = visibleTab == index,
+                    onClick = { selectedTab = index; onTabChanged() },
                     text = {
                         Text(
                             title,
-                            fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (visibleTab == index) FontWeight.Bold else FontWeight.Normal,
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -491,7 +628,7 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
             }
         }
 
-        when (selectedTab) {
+        when (visibleTab) {
             0 -> {
                 val request = data.timeRequest
                 if (family && request != null && request.status !in setOf("Applied", "Rejected", "Expired")) {
@@ -500,7 +637,7 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
 
                 RemoteControlsCard(
                     data = data,
-                    connected = connected && (canDecide || family),
+                    connected = connected && sessionCommandAvailable,
                     executing = remoteActionExecuting,
                     message = remoteActionMessage,
                     onAction = onSessionAction
@@ -561,22 +698,50 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
-                    if (data.apps.isEmpty()) {
-                        Text(stringResource(R.string.link_empty), style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(applicationSearch, { applicationSearch = it.take(80) },
+                        label = { Text(stringResource(R.string.usage_app_search)) }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    val matches = rulesAndUsage.filter { it.name.contains(applicationSearch.trim(), ignoreCase = true) }
+                    if (matches.isEmpty()) Text(stringResource(if (rulesAndUsage.isEmpty()) R.string.link_empty
+                        else R.string.usage_app_no_matches))
+                    if (batchRuleAvailable && rulesAndUsage.size >= 2) {
+                        TextButton(enabled = editingRules || selectingBatch, onClick = {
+                            selectingApps = !selectingApps
+                            selectedApps = emptyList()
+                        }) {
+                            Text(stringResource(if (selectingBatch) R.string.link_cancel else R.string.personal_pc_batch_select))
+                        }
+                        if (selectingBatch) {
+                            val names = rulesAndUsage.map { it.name }.filter { it in selectedApps }
+                            Button(enabled = editingRules && names.size >= 2, onClick = { batchDraft = names }) {
+                                Text(pluralStringResource(R.plurals.personal_pc_batch_apply, names.size, names.size))
+                            }
+                            if (names.size == MAX_BATCH_APP_RULES) {
+                                Text(stringResource(R.string.personal_pc_batch_limit, MAX_BATCH_APP_RULES),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
-
-                    data.apps.forEach { app ->
+                    matches.forEach { app ->
+                        val checked = app.name in selectedApps
+                        val interaction = if (selectingBatch) Modifier.toggleable(
+                            value = checked, enabled = editingRules && (checked || selectedApps.size < MAX_BATCH_APP_RULES),
+                            role = Role.Checkbox,
+                            onValueChange = { selected ->
+                                selectedApps = if (selected) selectedApps + app.name else selectedApps - app.name
+                            }
+                        ) else Modifier.clickable(enabled = editingRules) { selectedAppForRule = app }
                         Surface(
-                            onClick = { if (connected && (canDecide || family)) selectedAppForRule = app },
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = interaction.fillMaxWidth().padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                if (selectingBatch) Checkbox(checked, onCheckedChange = null)
                                 AppIconBadge(name = app.name, iconBase64 = app.iconBase64, size = 40.dp, shape = RoundedCornerShape(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(app.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -585,12 +750,14 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
 
                                 val chipColor = when (app.mode) {
                                     "Blocked" -> MaterialTheme.colorScheme.error
-                                    "Limited" -> Color(0xFFFFA000)
+                                    "Limited" -> MaterialTheme.colorScheme.tertiary
                                     else -> MaterialTheme.colorScheme.outline
                                 }
                                 val chipText = when (app.mode) {
                                     "Blocked" -> stringResource(R.string.app_rule_blocked)
                                     "Limited" -> stringResource(R.string.app_rule_limited, app.limitMinutes ?: 0)
+                                    "ScheduleOnly" -> stringResource(R.string.personal_pc_schedule_only)
+                                    "FocusBlocked" -> stringResource(R.string.personal_pc_focus_blocked)
                                     else -> stringResource(R.string.app_rule_unlimited)
                                 }
                                 Surface(
@@ -613,9 +780,10 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
             2 -> {
                 WebGuardPanel(
                     data = data,
-                    connected = connected && (canDecide || family),
+                    connected = connected && commandAvailable,
                     saving = webGuardSaving,
                     statusMessage = webGuardMessage,
+                    onShortFormChange = onShortFormChange,
                     onChange = onWebGuardChange
                 )
             }
@@ -649,7 +817,8 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
                         Text(stringResource(R.string.plan_title), style = MaterialTheme.typography.titleLarge)
                         Text(stringResource(R.string.plan_description), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        PlanEditor(planDraft, planSaving, planSaved, onChange = { planDraft = it }, onSave = onPlanSave)
+                        PlanEditor(planDraft, planSaving, planSaved, connected && commandAvailable,
+                            onChange = { planDraft = it }, onSave = onPlanSave)
                     }
                 } else {
                     KvietaPanel {
@@ -660,6 +829,32 @@ fun DashboardContent(data: DesktopSnapshot, connected: Boolean, refreshing: Bool
             }
         }
 
+        if (visibleTab == 5) {
+            val pending = data.timeRequest?.takeIf { it.status !in setOf("Applied", "Rejected", "Expired") }
+            if (pending != null) RequestCard(pending, canDecide && connected, decisionStatus, now, onDecision)
+            KvietaPanel {
+                Text(stringResource(R.string.family_requests_recent), style = MaterialTheme.typography.titleLarge)
+                val history = data.recentTimeDecisions.ifEmpty {
+                    data.timeRequest?.takeIf { it.status in setOf("Applied", "Rejected") }?.let {
+                        listOf(TimeDecisionHistory(it.id, it.appliedAt ?: it.createdAt, it.status, it.grantedMinutes))
+                    }.orEmpty()
+                }
+                if (history.isEmpty()) Text(stringResource(R.string.family_requests_empty))
+                history.forEach { decision ->
+                    HorizontalDivider()
+                    Text(stringResource(if (decision.status == "Applied") R.string.request_live_applied else R.string.request_live_rejected))
+                    decision.grantedMinutes?.let {
+                        Text(stringResource(R.string.request_minutes, it), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(formatInstant(decision.decidedAt), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (data.temporaryAllowanceSupported) FamilyRenewalPanel(data.familyBudget,
+                connected && canEditTemporaryAllowances, onRenewFamilyWeek)
+            if (data.temporaryAllowanceSupported)
+                TemporaryAllowancesPanel(data.localDay, data.temporaryAllowances, connected && canEditTemporaryAllowances,
+                    onTemporaryAllowanceChange)
+        }
         Text(stringResource(R.string.link_observed, formatInstant(data.observedAt)), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -670,6 +865,7 @@ private fun PlanEditor(
     schedule: List<PlanDay>,
     saving: Boolean,
     saved: Boolean,
+    canSave: Boolean,
     onChange: (List<PlanDay>) -> Unit,
     onSave: (List<PlanDay>) -> Unit
 ) {
@@ -711,7 +907,7 @@ private fun PlanEditor(
                         Box(
                             Modifier.size(4.dp).clip(CircleShape).background(
                                 if (isSelected) MaterialTheme.colorScheme.onPrimary
-                                else if (item.enabled) Color(0xFF4CAF50)
+                                else if (item.enabled) MaterialTheme.colorScheme.secondary
                                 else Color.Transparent
                             )
                         )
@@ -842,7 +1038,7 @@ private fun PlanEditor(
         // 3. Save Button
         Button(
             onClick = { onSave(schedule) },
-            enabled = !saving,
+            enabled = canSave && !saving,
             modifier = Modifier.fillMaxWidth().height(50.dp),
             shape = RoundedCornerShape(14.dp)
         ) {
@@ -903,43 +1099,21 @@ private fun RemoteControlsCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        // Prominent High-Contrast Status Banner
-        val (bannerBg, bannerFg, bannerTitle, bannerDesc) = when {
-            data.isRemotelyLocked -> Quad(
-                MaterialTheme.colorScheme.errorContainer,
-                MaterialTheme.colorScheme.onErrorContainer,
-                "🔒 Bilgisayar Kilitlendi",
-                "Ekran kilitlendi ve karartıldı. PIN veya bu menüden açılabilir."
-            )
-            data.sessionState == "Paused" -> Quad(
-                Color(0xFFFFF3E0),
-                Color(0xFFBF360C),
-                "☕ Oturuma Mola Verildi",
-                "Kullanım süresi sayacı duraklatıldı."
-            )
-            data.sessionState == "Active" -> Quad(
-                Color(0xFFE8F5E9),
-                Color(0xFF1B5E20),
-                "🟢 Bilgisayar Aktif Kullanılıyor",
-                "Oturum açık ve ekran kullanım kuralları devrede."
-            )
-            else -> Quad(
-                MaterialTheme.colorScheme.surfaceVariant,
-                MaterialTheme.colorScheme.onSurfaceVariant,
-                "🖥️ Oturum Hazır",
-                "Bilgisayar bağlı."
-            )
+        val colors = MaterialTheme.colorScheme
+        val (background, foreground, status) = when {
+            data.isRemotelyLocked -> Triple(colors.errorContainer, colors.onErrorContainer, R.string.remote_status_locked)
+            data.sessionState == "Paused" -> Triple(colors.tertiaryContainer, colors.onTertiaryContainer, R.string.remote_status_paused)
+            data.sessionState == "Active" -> Triple(colors.primaryContainer, colors.onPrimaryContainer, R.string.remote_status_active)
+            else -> Triple(colors.surfaceVariant, colors.onSurfaceVariant, when (data.sessionState) {
+                "Ready" -> R.string.state_ready_short
+                "TimeExpired" -> R.string.state_expired_short
+                "OutsideSchedule" -> R.string.state_outside_short
+                else -> R.string.link_state_unknown
+            })
         }
-
-        Surface(
-            color = bannerBg,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(14.dp)) {
-                Text(bannerTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, color = bannerFg)
-                Text(bannerDesc, style = MaterialTheme.typography.bodySmall, color = bannerFg.copy(alpha = 0.85f))
-            }
+        Surface(color = background, contentColor = foreground, shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(status), modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.titleMedium)
         }
 
         if (executing) {
@@ -975,64 +1149,65 @@ private fun RemoteControlsCard(
                 Button(
                     onClick = { onAction("resume") },
                     enabled = connected && !executing,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text("▶️ Kilidi Aç ve Devam Ettir", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = Color.White)
+                    Text(stringResource(R.string.remote_resume), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimary)
                 }
             } else if (data.sessionState == "Paused") {
                 // When paused: Resume or Lock
                 Button(
                     onClick = { onAction("resume") },
                     enabled = connected && !executing,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text("▶️ Molayı Bitir ve Devam Et", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = Color.White)
+                    Text(stringResource(R.string.remote_resume), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimary)
                 }
 
                 OutlinedButton(
                     onClick = { showLockConfirm = true },
                     enabled = connected && !executing,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("🔒 Bilgisayarı Kilitle", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.remote_lock_now), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
                 // When active: Lock and Pause
                 Button(
                     onClick = { showLockConfirm = true },
                     enabled = connected && !executing,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("🔒 Bilgisayarı Hemen Kilitle", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onError)
+                    Text(stringResource(R.string.remote_lock_now), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onError)
                 }
 
                 OutlinedButton(
                     onClick = { onAction("pause") },
                     enabled = connected && !executing,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text("☕ 15 Dakika Mola Ver (Duraklat)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.remote_pause), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
     }
 }
 
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppRuleDialog(
-    appName: String,
+    appName: String? = null,
     iconBase64: String? = null,
+    batchCount: Int = 0,
     initialMode: String,
     initialLimitMinutes: Int,
     saving: Boolean,
@@ -1046,46 +1221,47 @@ private fun AppRuleDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppIconBadge(name = appName, iconBase64 = iconBase64, size = 32.dp)
-                Text(stringResource(R.string.edit_rule_title, appName), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (appName != null) {
+                    AppIconBadge(name = appName, iconBase64 = iconBase64, size = 32.dp)
+                    Text(stringResource(R.string.edit_rule_title, appName), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else Text(pluralStringResource(R.plurals.personal_pc_batch_title, batchCount, batchCount))
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    RadioButton(selected = mode == "Unlimited", onClick = { mode = "Unlimited" })
-                    Text(stringResource(R.string.rule_mode_unlimited), modifier = Modifier.padding(start = 8.dp))
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    RadioButton(selected = mode == "Limited", onClick = { mode = "Limited" })
-                    Text(stringResource(R.string.rule_mode_limited), modifier = Modifier.padding(start = 8.dp))
-                }
-
-                AnimatedVisibility(visible = mode == "Limited") {
-                    Column(Modifier.padding(start = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = limitMinutesText,
-                            onValueChange = { limitMinutesText = it.filter(Char::isDigit).take(4) },
-                            label = { Text(stringResource(R.string.rule_limit_label)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(15, 30, 45, 60).forEach { mins ->
-                                FilterChip(
-                                    selected = limitMinutesText == mins.toString(),
-                                    onClick = { limitMinutesText = mins.toString() },
-                                    label = { Text("$mins dk") }
-                                )
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                for ((value, label) in listOf(
+                    "Unlimited" to R.string.rule_mode_unlimited,
+                    "Limited" to R.string.rule_mode_limited,
+                    "ScheduleOnly" to R.string.personal_pc_schedule_only,
+                    "FocusBlocked" to R.string.personal_pc_focus_blocked,
+                    "Blocked" to R.string.rule_mode_blocked
+                )) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(selected = mode == value, role = Role.RadioButton, onClick = { mode = value }),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RadioButton(selected = mode == value, onClick = null)
+                        Text(stringResource(label), color = if (value == "Blocked") MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurface)
+                    }
+                    if (value == "Limited") AnimatedVisibility(visible = mode == value) {
+                        Column(Modifier.fillMaxWidth().padding(start = 32.dp, bottom = 8.dp)) {
+                            OutlinedTextField(
+                                value = limitMinutesText,
+                                onValueChange = { limitMinutesText = it.filter(Char::isDigit).take(4) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.rule_limit_label)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (minutes in listOf(15, 30, 45, 60)) {
+                                    FilterChip(selected = limitMinutesText == minutes.toString(),
+                                        onClick = { limitMinutesText = minutes.toString() },
+                                        label = { Text(stringResource(R.string.minutes, minutes)) })
+                                }
                             }
                         }
                     }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    RadioButton(selected = mode == "Blocked", onClick = { mode = "Blocked" })
-                    Text(stringResource(R.string.rule_mode_blocked), modifier = Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
                 }
             }
         },
@@ -1095,7 +1271,8 @@ private fun AppRuleDialog(
                     val minutes = limitMinutesText.toIntOrNull() ?: 45
                     onSave(mode, minutes)
                 },
-                enabled = !saving
+                enabled = !saving && mode.isNotEmpty() &&
+                    (mode != "Limited" || limitMinutesText.toIntOrNull()?.let { it in 1..1440 } == true)
             ) {
                 Text(stringResource(if (saving) R.string.rule_saving else R.string.rule_apply))
             }
@@ -1149,14 +1326,13 @@ private fun DayTimelineChart(hourlyUsage: List<HourlyUsage>) {
 @Composable
 private fun SummaryCard(data: DesktopSnapshot, fresh: Boolean) {
     val family = data.mode == "Family" && data.remainingSeconds != null
-    Surface(color = Color(0xFF34432D), contentColor = Color(0xFFF4F3E7), shape = RoundedCornerShape(32.dp)) {
+    Surface(color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer, shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth()
-            .background(Brush.linearGradient(listOf(Color(0xFF283B31), Color(0xFF52643B))))
             .padding(24.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(if (family) R.string.remaining else R.string.today_usage), modifier = Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFDAE2C1))
-                Text(formatDay(data.localDay, "d MMM"), style = MaterialTheme.typography.labelMedium, color = Color(0xFFDAE2C1))
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(formatDay(data.localDay, "d MMM"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val showRing = maxWidth >= 260.dp && LocalDensity.current.fontScale <= 1.2f
@@ -1167,13 +1343,13 @@ private fun SummaryCard(data: DesktopSnapshot, fresh: Boolean) {
                         val secondary = if (family) data.sessionUsedSeconds else data.remainingSeconds
                         secondary?.let {
                             Text(stringResource(if (family) R.string.used_secondary else R.string.remaining_secondary, usageDuration(it)),
-                                style = MaterialTheme.typography.bodyMedium, color = Color(0xFFDAE2C1))
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                     }
                     if (showRing) UsageRing(data, Modifier.size(96.dp))
                 }
             }
-            HorizontalDivider(color = Color.White.copy(alpha = .16f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .16f))
             Text(stringResource(when (data.sessionState) {
                 "Active" -> R.string.state_active_short
                 "Paused" -> R.string.state_paused_short
@@ -1182,7 +1358,7 @@ private fun SummaryCard(data: DesktopSnapshot, fresh: Boolean) {
                 "OutsideSchedule" -> R.string.state_outside_short
                 else -> R.string.link_state_unknown
             }), style = MaterialTheme.typography.bodyMedium)
-            if (!fresh) Text(stringResource(R.string.offline_summary_hint), style = MaterialTheme.typography.labelMedium, color = Color(0xFFDAE2C1))
+            if (!fresh) Text(stringResource(R.string.offline_summary_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             data.focusRemainingSeconds?.let { Text(stringResource(R.string.focus_remaining, usageDuration(it)), style = MaterialTheme.typography.labelLarge) }
         }
     }
@@ -1191,7 +1367,8 @@ private fun SummaryCard(data: DesktopSnapshot, fresh: Boolean) {
 @Composable
 private fun UsageRing(data: DesktopSnapshot, modifier: Modifier) {
     val total = data.usedSeconds.coerceAtLeast(1)
-    val colors = listOf(Color(0xFFDCE5B7), Color(0xFFBFC982), Color(0xFF8FA870))
+    val colors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.tertiary)
+    val track = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .15f)
     val description = stringResource(if (data.mode == "Family" && data.remainingSeconds != null)
         R.string.remaining_ring_description else R.string.usage_ring_description)
     Canvas(modifier.semantics { contentDescription = description }) {
@@ -1199,7 +1376,7 @@ private fun UsageRing(data: DesktopSnapshot, modifier: Modifier) {
         val inset = 6.dp.toPx()
         val arcSize = androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset)
         val top = androidx.compose.ui.geometry.Offset(inset, inset)
-        drawArc(Color.White.copy(alpha = .15f), 0f, 360f, false, top, arcSize, style = stroke)
+        drawArc(track, 0f, 360f, false, top, arcSize, style = stroke)
         var start = -90f
         val portions = if (data.mode == "Family" && data.remainingSeconds != null) {
             val remaining = data.remainingSeconds.coerceAtLeast(0)
@@ -1300,6 +1477,7 @@ fun WebGuardPanel(
     connected: Boolean,
     saving: Boolean,
     statusMessage: String?,
+    onShortFormChange: (Boolean) -> Unit = {},
     onChange: (webGuardEnabled: Boolean?, safeSearchEnforced: Boolean?, blockedDomains: List<String>?, action: String?, domain: String?) -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
@@ -1436,6 +1614,13 @@ fun WebGuardPanel(
             }
         }
 
+        data.blockShortFormVideo?.let { blocked ->
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.personal_pc_short_form), modifier = Modifier.weight(1f))
+                Switch(checked = blocked, onCheckedChange = onShortFormChange, enabled = connected && !saving)
+            }
+        }
+
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1515,9 +1700,13 @@ fun WebGuardPanel(
 }
 
 @Composable
-fun KvietaPanel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(24.dp)) {
-        Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+fun KvietaPanel(padding: Dp? = null, spacing: Dp? = null, content: @Composable ColumnScope.() -> Unit) {
+    val compact = LocalConfiguration.current.screenWidthDp < 480
+    val contentPadding = padding ?: if (compact) 16.dp else 22.dp
+    val itemSpacing = spacing ?: if (compact) 8.dp else 12.dp
+    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))) {
+        Column(Modifier.fillMaxWidth().padding(contentPadding), verticalArrangement = Arrangement.spacedBy(itemSpacing), content = content)
     }
 }
 

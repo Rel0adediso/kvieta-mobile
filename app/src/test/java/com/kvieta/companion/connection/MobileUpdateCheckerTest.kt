@@ -2,9 +2,28 @@ package com.kvieta.companion.connection
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Test
 
 class MobileUpdateCheckerTest {
+    @Test
+    fun untrustedReleaseLinksFallBackToOfficialPageAndAsset() {
+        val official = "https://github.com/Rel0adediso/kvieta-mobile/releases"
+        val asset = "$official/download/alpha-1.4/app-release.apk"
+        val data = JSONObject().put("tag_name", "alpha-1.4")
+            .put("html_url", "https://example.test/releases/tag/alpha-1.4")
+            .put("assets", JSONArray()
+                .put(JSONObject().put("name", "app-release.apk").put("browser_download_url", "https://example.test/app-release.apk"))
+                .put(JSONObject().put("name", "app-release.apk").put("browser_download_url", asset)))
+        val update = requireNotNull(MobileUpdateChecker.parseRelease(data, "alpha-1.3"))
+        assertEquals(official, update.releaseUrl)
+        assertEquals(asset, update.apkDownloadUrl)
+        data.remove("assets")
+        assertNull(MobileUpdateChecker.parseRelease(data, "alpha-1.3")?.apkDownloadUrl)
+    }
 
     @Test
     fun sameVersionIsNotRemoteNewer() {

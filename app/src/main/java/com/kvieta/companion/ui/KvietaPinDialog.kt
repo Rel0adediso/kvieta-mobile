@@ -1,9 +1,8 @@
 package com.kvieta.companion.ui
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -41,7 +40,7 @@ fun KvietaPinDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
@@ -60,20 +59,8 @@ fun KvietaPinDialog(
                     label = { Text(stringResource(R.string.pin_input_label)) },
                     singleLine = true,
                     isError = errorMessage != null,
-                    supportingText = {
-                        AnimatedVisibility(
-                            visible = errorMessage != null,
-                            enter = fadeIn(animationSpec = tween(220)) + expandVertically(animationSpec = tween(220)),
-                            exit = fadeOut(animationSpec = tween(150)) + shrinkVertically(animationSpec = tween(150))
-                        ) {
-                            if (errorMessage != null) {
-                                Text(
-                                    errorMessage!!,
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
+                    supportingText = errorMessage?.let { message ->
+                        { Text(message, style = MaterialTheme.typography.bodySmall) }
                     },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
@@ -92,7 +79,7 @@ fun KvietaPinDialog(
                             }
                         }
                     ),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = MaterialTheme.shapes.medium
                 )
 
                 if (canUseBiometric && onUseBiometric != null) {
@@ -127,7 +114,7 @@ fun KvietaPinDialog(
                 Text(stringResource(R.string.pin_cancel))
             }
         },
-        shape = RoundedCornerShape(26.dp),
+        shape = MaterialTheme.shapes.large,
         containerColor = MaterialTheme.colorScheme.surface
     )
 }

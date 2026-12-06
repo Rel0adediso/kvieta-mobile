@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="allowances_title">Geçici izinler</string>
+    <string name="allowances_empty">Yaklaşan geçici izin yok.</string>
+    <string name="allowance_window">%1$s · %2$s–%3$s</string>
+    <string name="allowance_bonus">%1$d dakika ek süre</string>
+    <string name="allowance_remove">İzni kaldır</string>
+    <string name="allowance_add">Geçici izin ekle</string>
+    <string name="allowance_computer_clock">Saatler bilgisayarın planına göre uygulanır.</string>
+    <string name="allowance_start_time">Başlangıç %1$s</string>
+    <string name="allowance_end_time">Bitiş %1$s</string>
+    <string name="allowance_minutes">Ek süre (1–1440 dk)</string>
+    <string name="allowance_note">İsteğe bağlı not</string>
+    <string name="allowance_save">PIN ile onayla</string>
+    <string name="approver_role">Süre onayı</string>
+    <string name="approver_empty">Ek süre talebi yok.</string>
+    <string name="approver_waiting">Bilgisayarın daveti onaylaması bekleniyor.</string>
+</resources>

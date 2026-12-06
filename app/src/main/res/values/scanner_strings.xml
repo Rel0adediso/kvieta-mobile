@@ -10,5 +10,4 @@
     <string name="scan_flash_on">Turn on flashlight</string>
     <string name="scan_flash_off">Turn off flashlight</string>
     <string name="scan_approval">After scanning, compare the code on both devices and approve on your computer.</string>
-    <string name="scan_manual">Go back and enter invitation manually</string>
 </resources>

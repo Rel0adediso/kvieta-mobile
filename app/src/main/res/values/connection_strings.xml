@@ -6,10 +6,10 @@
     <string name="link_computer">Your computer</string>
     <string name="link_title">Connect computer</string>
     <string name="link_instructions">On your computer, open Settings → Privacy → My phone. Scan the Android companion QR shown there.</string>
-    <string name="link_manual">Cannot scan? Enter invitation manually</string>
+    <string name="link_manual">Enter 6-digit code</string>
     <string name="link_scan_qr">Scan computer QR</string>
     <string name="link_scan_prompt">Point the camera at the QR shown by Kvieta</string>
-    <string name="link_input">Computer invitation</string>
+    <string name="link_input">Pairing code</string>
     <string name="link_consent">Continue only with the invitation displayed on your own computer. The connection will share its usage summary after approval there.</string>
     <string name="link_connect">Connect</string>
     <string name="link_idle">Waiting for an invitation.</string>
@@ -35,4 +35,6 @@
     <string name="link_state_expired">Last recorded state: time used up</string>
     <string name="link_state_outside">Last recorded state: outside allowed hours</string>
     <string name="link_state_unknown">Session state unavailable</string>
+    <string name="link_code_help">Open Kvieta > My phone on your computer. Enter the six-digit code while both devices are on the same Wi-Fi.</string>
+    <string name="link_code_failed">Code not accepted. Check that you are on the same Wi-Fi, then request a new code on the computer.</string>
 </resources>

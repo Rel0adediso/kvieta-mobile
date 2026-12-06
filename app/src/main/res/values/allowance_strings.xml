@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="allowances_title">Temporary allowances</string>
+    <string name="allowances_empty">No upcoming allowances.</string>
+    <string name="allowance_window">%1$s · %2$s–%3$s</string>
+    <string name="allowance_bonus">%1$d extra minutes</string>
+    <string name="allowance_remove">Remove allowance</string>
+    <string name="allowance_add">Add temporary allowance</string>
+    <string name="allowance_computer_clock">Times use the computer’s schedule.</string>
+    <string name="allowance_start_time">Starts %1$s</string>
+    <string name="allowance_end_time">Ends %1$s</string>
+    <string name="allowance_minutes">Extra minutes (1–1440)</string>
+    <string name="allowance_note">Optional note</string>
+    <string name="allowance_save">Confirm with PIN</string>
+    <string name="approver_role">Time approval</string>
+    <string name="approver_empty">No extra-time request.</string>
+    <string name="approver_waiting">Waiting for the computer to confirm this invitation.</string>
+</resources>

@@ -62,6 +62,12 @@ class RelayClientTest {
         assertTrue(ruleDecision.payloadJson!!.contains("\"name\":\"Discord\""))
         assertTrue(ruleDecision.payloadJson!!.contains("\"mode\":\"Limited\""))
         assertTrue(ruleDecision.payloadJson!!.contains("\"dailyLimitMinutes\":45"))
+        val batchDecision = RelayClient.prepareAppRulesDecision(relay, listOf("Discord", " Game "), "FocusBlocked", 0)
+        assertEquals("update-app-rules", batchDecision.action)
+        val body = JSONObject(batchDecision.payloadJson!!)
+        assertEquals("Game", body.getJSONArray("names").getString(1))
+        assertEquals("FocusBlocked", body.getString("mode"))
+        assertTrue(batchDecision.box.isNotBlank())
     }
 
     @Test fun bindsThePinToTheCommandForThePairedGuardian() {
@@ -85,6 +91,19 @@ class RelayClientTest {
         assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(content.toByteArray()), plain.copyOfRange(0, 32))
         assertEquals("482619", plain.copyOfRange(32, plain.size).toString(Charsets.US_ASCII))
     }
+    @Test fun readsSignedWeeklyFamilyPlanFromItsDedicatedRelay() {
+        val path = System.getenv("KVIETA_FAMILY_RELAY_FIXTURE")
+        assumeTrue(!path.isNullOrBlank())
+        val fixture = JSONObject(java.io.File(requireNotNull(path)).readText())
+        val bound = requireNotNull(com.kvieta.companion.family.BudgetGrant.delivery(
+            fixture.getString("code"), fixture.getString("signer")))
+        val remote = RelayClient.readFamilyPlan(bound)
+        val allocations = com.kvieta.companion.family.BudgetGrant.verifyAllocations(remote, "e".repeat(32), fixture.getString("signer")).first
+        assertEquals(7, allocations.size)
+        assertTrue(allocations.all { it.phoneMinutes == 20 && it.computerMinutes == 40 })
+        assertEquals("", bound.decisionToken)
+    }
+
     @Test fun decryptsRealDotNetFixtureAndFetchesCloudflare() {
         val path = System.getenv("KVIETA_RELAY_FIXTURE")
         assumeTrue(!path.isNullOrBlank())

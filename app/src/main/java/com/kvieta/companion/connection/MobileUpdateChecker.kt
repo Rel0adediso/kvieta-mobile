@@ -13,45 +13,53 @@ data class MobileUpdateInfo(
 
 object MobileUpdateChecker {
     private const val GITHUB_API_URL = "https://api.github.com/repos/Rel0adediso/kvieta-mobile/releases/latest"
+    private const val RELEASE_PAGE = "https://github.com/Rel0adediso/kvieta-mobile/releases"
+    private const val RELEASE_PATH = "/Rel0adediso/kvieta-mobile/releases"
 
-    fun checkForUpdate(currentVersionName: String): MobileUpdateInfo? {
-        return try {
-            val url = URL(GITHUB_API_URL)
-            val connection = (url.openConnection() as HttpsURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
-                setRequestProperty("User-Agent", "Kvieta-Mobile/$currentVersionName")
-                setRequestProperty("Accept", "application/vnd.github.v3+json")
+    fun checkForUpdate(currentVersionName: String): MobileUpdateInfo? = try {
+        val connection = URL(GITHUB_API_URL).openConnection() as HttpsURLConnection
+        try {
+            connection.connectTimeout = 8000
+            connection.readTimeout = 8000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("User-Agent", "Kvieta-Mobile/$currentVersionName")
+            connection.setRequestProperty("Accept", "application/vnd.github.v3+json")
+            if (connection.responseCode != 200) null else {
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                parseRelease(JSONObject(body), currentVersionName)
             }
-            if (connection.responseCode != 200) return null
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val json = JSONObject(body)
-            val tagName = json.optString("tag_name", "")
-            if (tagName.isBlank()) return null
-            val releaseUrl = json.optString("html_url", "https://github.com/Rel0adediso/kvieta-mobile/releases")
-            var apkUrl: String? = null
-            val assets = json.optJSONArray("assets")
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.getJSONObject(i)
-                    val name = asset.optString("name", "")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url")
-                        break
-                    }
+        } finally {
+            connection.disconnect()
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    internal fun parseRelease(json: JSONObject, currentVersionName: String): MobileUpdateInfo? {
+        val tag = json.optString("tag_name")
+        if (!tag.matches(Regex("[A-Za-z0-9._-]{1,80}")) || tag == "." || tag == "..") return null
+        val releaseUrl = json.optString("html_url").takeIf { trustedPath(it) == "$RELEASE_PATH/tag/$tag" }
+            ?: RELEASE_PAGE
+        val assets = json.optJSONArray("assets")
+        val apkUrl = assets?.let {
+            (0 until it.length()).asSequence().mapNotNull(it::optJSONObject).firstNotNullOfOrNull { asset ->
+                val name = asset.optString("name")
+                val url = asset.optString("browser_download_url")
+                url.takeIf {
+                    name.matches(Regex("[A-Za-z0-9._-]{1,120}\\.apk", RegexOption.IGNORE_CASE)) &&
+                        trustedPath(url) == "$RELEASE_PATH/download/$tag/$name"
                 }
             }
-            val isNewer = isRemoteNewer(currentVersionName, tagName)
-            MobileUpdateInfo(
-                isAvailable = isNewer,
-                latestVersionName = tagName,
-                releaseUrl = releaseUrl,
-                apkDownloadUrl = apkUrl ?: releaseUrl
-            )
-        } catch (_: Exception) {
-            null
         }
+        return MobileUpdateInfo(isRemoteNewer(currentVersionName, tag), tag, releaseUrl, apkUrl)
     }
+
+    private fun trustedPath(value: String): String? = runCatching {
+        java.net.URI(value).takeIf {
+            it.scheme == "https" && it.host.equals("github.com", ignoreCase = true) &&
+                it.rawUserInfo == null && it.port == -1 && it.rawQuery == null && it.rawFragment == null
+        }?.rawPath
+    }.getOrNull()
 
     fun isRemoteNewer(local: String, remote: String): Boolean {
         if (local.equals(remote, ignoreCase = true)) return false

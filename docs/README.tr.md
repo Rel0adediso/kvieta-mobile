@@ -21,13 +21,13 @@ Windows için Kvieta uygulamasının sakin, yerel öncelikli Android eşlikçisi
 
 Kvieta Mobil, [Windows için Kvieta](https://github.com/Rel0adediso/Kvieta-app) uygulamasının yerel Android eşlikçisidir. Ekran süresi farkındalığını, uzaktan oturum yönetimini ve ek süre onaylarını verilerinizi kendi cihazlarınızda tutarak doğrudan cebinize taşır. Bulut hesabı gerekmez.
 
-## Kvieta Mobil Alpha 1.3 İndir
+## Kvieta Mobil Alpha 1.4 İndir
 
-[**Android için Kvieta Mobil APK İndir**](https://github.com/Rel0adediso/kvieta-mobile/releases/download/alpha-1.3/app-release.apk)
+[**Android için Kvieta Mobil APK İndir**](https://github.com/Rel0adediso/kvieta-mobile/releases/download/alpha-1.4/app-release.apk)
 
 Android 8.0 (API 26) ve üzeri sürümlerle uyumludur. Jetpack Compose ve Material 3 ile Kvieta'nın zeytin yeşili ve sıcak taş renk paletine tam sadık kalınarak geliştirilmiştir.
 
-Sürüm notları, sağlama toplamları ve dosyalar [Kvieta Mobil Alpha 1.3 sürüm sayfasındadır](https://github.com/Rel0adediso/kvieta-mobile/releases/tag/alpha-1.3).
+APK ve yükseltme bilgileri [Kvieta Mobil Alpha 1.4 sürüm sayfasında](https://github.com/Rel0adediso/kvieta-mobile/releases/tag/alpha-1.4) yer alır. Alpha 1.3 veya öncesinden geçiyorsanız eski uygulamayı kaldırın, Alpha 1.4’ü kurun ve Windows’ta yeniden eşleştirin.
 
 > **Önemli:** Kvieta Mobil isteğe bağlı bir destekçi uygulamadır. Tüm temel ekran süresi limitleri, programlar ve uygulama kuralları Windows bilgisayarınız üzerinde çalışır.
 
@@ -93,6 +93,25 @@ Alpha 1.4, kalıcı sürüm imzalama anahtarına geçer. Alpha 1.3 veya daha esk
 ## Güvenlik Modeli
 
 Kvieta Mobil, Windows için Kvieta uygulamasına yetkilendirilmiş bir eşlikçi olarak çalışır. Bildirim ve widget, talepleri ve oturum kontrollerini uygulamada açar. Uygulama yerel yetkilendirme için telefonun ekran kilidini veya desteklenen PIN doğrulamasını kullanır. Aile politikası değişikliklerinde Guardian, komuta bağlı PIN kanıtını doğrular.
+
+## PC olmadan kullanım
+
+**Bugün** ekranında telefonun günlük hedefini ve haftalık saat planını görürsün. **Kullanım** sekmesi uygulama başına hedef, rapor ve tek seferlik zamanlayıcı sunar. Kişisel hedefler bildirime dayalıdır. Android kullanım erişimini açtıktan sonra sistem izin verdiğinde ölçüm güncellenir.
+
+**Bugün → Ayarlar → Verilerim** bölümünde telefonun kullanım ve odak geçmişini CSV veya JSON olarak kaydedebilirsin. Planı, uygulama hedeflerini ve rutinleri yeni telefona taşımak için ayrı **Yedekleme ve geri yükleme** akışını kullan. Yedek eşleştirme yetkilerini veya geçmişi taşımaz.
+
+## İkinci ebeveyn ve yönetilen çocuk telefonu
+
+- Guardian korumalı PC’de Kvieta Mobil penceresini yönetici PIN’iyle aç. **İkinci ebeveyn** bölümünden ayrı süre onayı daveti oluştur. İkinci telefonda daveti okut. İki ebeveynden ilk geçerli yanıt uygulanır. İkinci ebeveynin erişimini aynı bölümden tek başına kaldırabilirsin.
+- Yönetilen çocuk telefonu önizlemesi için Android 11 veya üzeri, Kvieta’nın cihaz sahibi olarak kurulduğu bir test cihazı gerekir. Normal kurulumda Kvieta eşlikçi olarak açılır. Boş bir Android emülatöründe debug APK’yı yükledikten sonra aşağıdaki komutla cihaz sahibi testini başlatabilirsin. [Android cihaz sahibi test kurulumu](https://developer.android.com/work/dpc/dedicated-devices/cookbook#development-setup)
+
+  ```powershell
+  adb shell dpm set-device-owner com.kvieta.companion.dev/com.kvieta.companion.family.FamilyDeviceAdmin
+  ```
+
+- Haftalık yönetim için PC’de **Sonraki 7 gün için kota oluştur** düğmesini kullan ve imzalı kodu yönetilen çocuk telefonunda okut. Sonraki haftayı ebeveynin Android uygulamasından Guardian PIN’i ile yenileyebilirsin. Yönetilen telefon yeni planı internet bağlantısıyla alır ve kayıtlı payları çevrimdışı kullanabilir. Daha önce ayrılmış günlerin payları aynı kalır.
+- PC’de **Çocuk telefonu ve ortak kota** bölümüne telefon kimliğini, seçili uygulamaların paket adlarını ve dakika paylarını gir. Ertesi gün için Guardian imzalı kodu telefon üzerinden okut. İlk kodu ebeveyn uygular, sonraki kodlar aynı PC’nin imzasını gerektirir. Telefonun **Alarmlar ve hatırlatıcılar** erişimi, uygulamaların ayrılan pencere sonunda askıya alınması için gerekir. [Android zamanlaması](https://developer.android.com/develop/background-work/services/alarms) · [Android uygulama askıya alma](https://developer.android.com/reference/android/app/admin/DevicePolicyManager#setPackagesSuspended(android.content.ComponentName,java.lang.String[],boolean))
+- Kota PC’nin plan gününü kullanır. PC payı oturum süresine üst sınır koyar. Telefon, seçili uygulamaları açmadan önce 1, 5 veya 15 dakikalık pencerenin tamamını ayırır. İki pay çevrimdışı harcanabilir ve yayımlanmış günün payları sabittir. Yeni kod gelmezse seçili uygulamalar askıda kalır. Son pay sona erdikten sonra PC’den **Yönetimi bırakma kodu** oluşturup telefona uygulayabilirsin.
 
 ## Geliştirme Yaklaşımı
 

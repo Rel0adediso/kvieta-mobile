@@ -1,5 +1,8 @@
 package com.kvieta.companion.connection
 
+import com.kvieta.companion.usage.RecordedUsage
+import com.kvieta.companion.usage.SharedUsageTimeline
+
 import org.json.JSONObject
 import java.io.IOException
 import java.net.Proxy
@@ -44,9 +47,47 @@ data class DesktopSnapshot(
     val adminPinHash: String? = null,
     val adminPinIterations: Int = 0,
     val policyReceipt: PolicyReceipt? = null,
+    val guardianSessionAuthorized: Boolean = false,
+    val activeDesktopFocusId: String? = null,
+    val focusTransfer: DesktopFocusTransfer? = null,
+    val recentTimeDecisions: List<TimeDecisionHistory> = emptyList(),
+    val timeApprover: Boolean = false,
+    val roleEnrolled: Boolean = false,
+    val desktopFocusHandoffSupported: Boolean = false,
+    val activityTimeline: RecordedUsage? = null,
+    val temporaryAllowanceSupported: Boolean = false,
+    val appRuleBatchSupported: Boolean = false,
+    val temporaryAllowances: List<TemporaryAllowance> = emptyList(),
+    val blockShortFormVideo: Boolean? = null,
+    val pendingChange: PcPendingChange? = null,
+    val familyBudget: PcFamilyBudget? = null,
+    val focusOutcomes: List<PcFocusOutcome> = emptyList(),
 )
 
-data class PolicyReceipt(val decisionId: String, val state: String)
+data class PcFocusOutcome(val id: String, val finishedAt: java.time.Instant, val workSeconds: Long,
+                          val completed: Boolean, val includesPhone: Boolean) {
+    fun json() = JSONObject().put("id", id).put("finishedAtUtc", finishedAt.toString())
+        .put("workSeconds", workSeconds).put("completed", completed).put("includesPhone", includesPhone)
+}
+
+data class PcFamilyBudget(val day: String, val totalMinutes: Int, val phoneMinutes: Int) {
+    fun json() = JSONObject().put("day", day).put("totalMinutes", totalMinutes).put("phoneMinutes", phoneMinutes)
+}
+
+data class PcPendingChange(val id: String, val applyAfterUtc: String)
+
+data class TemporaryAllowance(val id: String, val date: String, val from: String, val until: String,
+    val bonusMinutes: Int, val note: String = "") {
+    fun json() = JSONObject().put("id", id).put("date", date).put("from", from).put("until", until)
+        .put("bonusMinutes", bonusMinutes).put("note", note)
+}
+
+data class TimeDecisionHistory(val requestId: String, val decidedAt: String, val status: String, val grantedMinutes: Int?)
+
+data class DesktopFocusTransfer(val decisionId: String, val focusId: String, val goalSeconds: Long,
+    val elapsedSeconds: Long, val intention: String, val destination: String)
+
+data class PolicyReceipt(val decisionId: String, val state: String, val sequence: Long? = null)
 
 fun TimeRequest.isPending(now: java.time.Instant = java.time.Instant.now()): Boolean =
     status == "Pending" && runCatching { java.time.Instant.parse(expiresAt).isAfter(now) }.getOrDefault(false)
@@ -123,6 +164,8 @@ class DesktopClient(private val identity: SigningIdentity, private val deviceNam
             } },
             data.optString("sessionState", "Unknown"), timeRequest = request,
             remoteDecisionToken = data.optionalText("remoteDecisionToken"), weeklyUsage = week,
+            timeApprover = data.optString("role") == "TimeApprover",
+            roleEnrolled = data.optBoolean("roleEnrolled"),
             focusRemainingSeconds = if (data.isNull("focusRemainingSeconds")) null else data.getLong("focusRemainingSeconds"),
             sessionUsedSeconds = if (data.isNull("sessionUsedSeconds")) null else data.getLong("sessionUsedSeconds"),
             schedule = schedule,
@@ -133,6 +176,24 @@ class DesktopClient(private val identity: SigningIdentity, private val deviceNam
             appRules = rules,
             webGuardEnabled = data.optBoolean("webGuardEnabled", false),
             safeSearchEnforced = data.optBoolean("safeSearchEnforced", false),
+            blockShortFormVideo = if (data.isNull("blockShortFormVideo")) null else data.optBoolean("blockShortFormVideo"),
+            focusOutcomes = data.optJSONArray("focusOutcomes")?.let { rows ->
+                (0 until minOf(rows.length(), 20)).mapNotNull { index ->
+                    runCatching {
+                        val row = rows.getJSONObject(index)
+                        val id = java.util.UUID.fromString(row.getString("id")).toString()
+                        PcFocusOutcome(id, java.time.Instant.parse(row.getString("finishedAtUtc")),
+                            row.getLong("workSeconds").also { require(it in 0..86400) },
+                            row.getBoolean("completed"), row.optBoolean("includesPhone"))
+                    }.getOrNull()
+                }
+            }.orEmpty(),
+            familyBudget = data.optJSONObject("familyBudget")?.let { value ->
+                PcFamilyBudget(value.getString("day"), value.getInt("totalMinutes"), value.getInt("phoneMinutes"))
+            },
+            pendingChange = data.optJSONObject("pendingChange")?.let { value ->
+                PcPendingChange(value.getString("id"), value.getString("applyAfterUtc"))
+            },
             blockedWebDomains = data.optJSONArray("blockedWebDomains")?.let { values ->
                 List(values.length()) { index -> values.getString(index) }
             } ?: emptyList(),
@@ -141,8 +202,50 @@ class DesktopClient(private val identity: SigningIdentity, private val deviceNam
             adminPinHash = data.optionalText("adminPinHash"),
             adminPinIterations = data.optInt("adminPinIterations", 0),
             policyReceipt = data.optJSONObject("remoteCommand")?.let { receipt ->
-                receipt.optionalText("decisionId")?.let { PolicyReceipt(it, receipt.optString("state")) }
-            })
+                receipt.optionalText("decisionId")?.let {
+                    PolicyReceipt(it, receipt.optString("state"), receipt.optLong("sequence").takeIf { sequence -> sequence > 0 })
+                }
+            },
+            guardianSessionAuthorized = data.optString("sessionAuthorization") == "guardian-pin-v2",
+            activeDesktopFocusId = data.optJSONObject("focusHandoff")?.takeIf { it.optBoolean("supported") }
+                ?.optionalText("activeFocusId"),
+            desktopFocusHandoffSupported = data.optJSONObject("focusHandoff")?.optBoolean("supported") == true,
+            activityTimeline = data.optJSONObject("activityTimeline")?.let(SharedUsageTimeline::fromDesktop),
+            temporaryAllowanceSupported = data.optBoolean("temporaryAllowanceSupported"),
+            appRuleBatchSupported = data.optBoolean("appRuleBatchSupported"),
+            temporaryAllowances = data.optJSONArray("temporaryAllowances")?.let { items ->
+                (0 until minOf(items.length(), 20)).mapNotNull { index ->
+                    val item = items.optJSONObject(index) ?: return@mapNotNull null
+                    val id = item.optionalText("id") ?: return@mapNotNull null
+                    val date = item.optionalText("date") ?: return@mapNotNull null
+                    val from = item.optionalText("from") ?: return@mapNotNull null
+                    val until = item.optionalText("until") ?: return@mapNotNull null
+                    val minutes = item.optInt("bonusMinutes")
+                    if (minutes !in 1..1440) return@mapNotNull null
+                    TemporaryAllowance(id, date, from, until, minutes, item.optString("note").take(120))
+                }
+            }.orEmpty(),
+            focusTransfer = data.optJSONObject("focusHandoff")?.optJSONObject("transfer")?.let {
+                val decision = it.optionalText("decisionId")
+                val session = it.optionalText("focusId")
+                val goal = it.optLong("goalSeconds")
+                val elapsed = it.optLong("elapsedSeconds", -1)
+                if (decision != null && session != null && goal in 60..10800 && elapsed in 0 until goal)
+                    DesktopFocusTransfer(decision, session, goal, elapsed, it.optString("intention").take(80),
+                        it.optString("destination", "phone"))
+                else null
+            },
+            recentTimeDecisions = data.optJSONArray("recentTimeDecisions")?.let { items ->
+                (0 until minOf(items.length(), 20)).mapNotNull { index ->
+                    val item = items.optJSONObject(index) ?: return@mapNotNull null
+                    val id = item.optionalText("requestId") ?: return@mapNotNull null
+                    val decisionTime = item.optionalText("decidedAtUtc") ?: return@mapNotNull null
+                    val state = item.optString("status")
+                    if (state !in setOf("Applied", "Rejected")) return@mapNotNull null
+                    TimeDecisionHistory(id, decisionTime, state,
+                        item.optInt("grantedMinutes").takeIf { it in 1..180 })
+                }
+            }.orEmpty())
     }
     }
 

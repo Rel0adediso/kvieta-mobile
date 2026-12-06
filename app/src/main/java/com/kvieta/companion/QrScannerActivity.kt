@@ -55,6 +55,8 @@ class QrScannerActivity : KvietaActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         allowed = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        val scanningBudget = intent.getBooleanExtra(FAMILY_BUDGET, false)
+        val canEnterPairingCode = !scanningBudget && intent.getBooleanExtra(CODE_PAIRING_AVAILABLE, false)
         setContent {
             KvietaTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -62,7 +64,8 @@ class QrScannerActivity : KvietaActivity() {
                         .padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         TextButton(onClick = { finish() }) { Text(stringResource(R.string.link_back)) }
                         Text(stringResource(R.string.scan_title), style = MaterialTheme.typography.headlineLarge)
-                        Text(stringResource(R.string.scan_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(if (scanningBudget) R.string.family_scan_hint else R.string.scan_hint),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Box(Modifier.fillMaxWidth().heightIn(max = 360.dp).aspectRatio(1f)
                             .clip(RoundedCornerShape(28.dp)).background(Color(0xFF171A13)), contentAlignment = Alignment.Center) {
                             if (allowed && !cameraFailed) {
@@ -85,7 +88,12 @@ class QrScannerActivity : KvietaActivity() {
                                             override fun barcodeResult(result: BarcodeResult) {
                                                 if (delivered || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
                                                 val value = result.text ?: return
-                                                if (runCatching { PairingInvite.parse(value) }.isFailure) {
+                                                val valid = if (scanningBudget)
+                                                    (value.startsWith(com.kvieta.companion.family.BudgetGrant.PREFIX) ||
+                                                        value.startsWith(com.kvieta.companion.family.BudgetGrant.WEEK_PREFIX) ||
+                                                        value.startsWith(com.kvieta.companion.family.BudgetGrant.RELEASE_PREFIX)) && value.length <= 2800
+                                                else runCatching { PairingInvite.parse(value) }.isSuccess
+                                                if (!valid) {
                                                     invalid = true
                                                     return
                                                 }
@@ -104,7 +112,8 @@ class QrScannerActivity : KvietaActivity() {
                                     modifier = Modifier.padding(28.dp), color = Color.White)
                             }
                         }
-                        if (invalid) Text(stringResource(R.string.scan_invalid), color = MaterialTheme.colorScheme.error)
+                        if (invalid) Text(stringResource(if (scanningBudget) R.string.family_bad_code else R.string.scan_invalid),
+                            color = MaterialTheme.colorScheme.error)
                         if (!allowed) {
                             Button(onClick = {
                                 if (denied && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
@@ -122,10 +131,15 @@ class QrScannerActivity : KvietaActivity() {
                                 Text(stringResource(if (torch) R.string.scan_flash_off else R.string.scan_flash_on))
                             }
                         }
-                        Text(stringResource(R.string.scan_approval), style = MaterialTheme.typography.bodySmall,
+                        if (!scanningBudget) Text(stringResource(R.string.scan_approval), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.scan_manual))
+                        if (canEnterPairingCode || scanningBudget) {
+                            TextButton(onClick = {
+                                if (canEnterPairingCode) setResult(RESULT_OK, Intent().putExtra(MANUAL_PAIRING, true))
+                                finish()
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(if (scanningBudget) R.string.family_enter_code else R.string.link_manual))
+                            }
                         }
                     }
                 }
@@ -152,7 +166,12 @@ class QrScannerActivity : KvietaActivity() {
         super.onDestroy()
     }
 
-    companion object { const val INVITATION = "kvieta.invitation" }
+    companion object {
+        const val INVITATION = "kvieta.invitation"
+        const val CODE_PAIRING_AVAILABLE = "kvieta.code_pairing_available"
+        const val MANUAL_PAIRING = "kvieta.manual_pairing"
+        const val FAMILY_BUDGET = "kvieta.budget_scan"
+    }
 }
 
 @Composable

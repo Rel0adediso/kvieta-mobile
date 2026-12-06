@@ -1,7 +1,7 @@
 <resources>
     <string name="qr_reconnect">Reconnect with QR</string>
     <string name="qr_reconnect_hint">On your computer, open Kvieta → My phone. If a phone is already listed, remove its access and create a new Android QR code.</string>
-    <string name="qr_replace_title">Use this QR connection?</string>
+    <string name="qr_replace_title">Connect with this invitation?</string>
     <string name="qr_pair_confirm_body">Continue only if this invitation came from the computer you want to pair.</string>
-    <string name="qr_replace_body">The QR code is valid. Continue to replace the saved connection on this phone, then compare the codes and approve on your computer. Cancelling keeps the current connection.</string>
+    <string name="qr_replace_body">The invitation is valid. Continue to replace the saved connection on this phone, then compare the codes and approve on your computer. Cancelling keeps the current connection.</string>
 </resources>

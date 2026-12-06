@@ -1,7 +1,7 @@
 <resources>
     <string name="qr_reconnect">QR ile yeniden bağlan</string>
     <string name="qr_reconnect_hint">Bilgisayarında Kvieta → Telefonum bölümünü aç. Kayıtlı telefon varsa erişimini kaldırıp yeni Android QR kodunu oluştur.</string>
-    <string name="qr_replace_title">Bu QR ile bağlanılsın mı?</string>
+    <string name="qr_replace_title">Bu davetle bağlanılsın mı?</string>
     <string name="qr_pair_confirm_body">Yalnızca bu davet eşleştirmek istediğin bilgisayardan geldiyse devam et.</string>
-    <string name="qr_replace_body">QR geçerli. Devam edersen telefondaki kayıtlı bağlantı değişecek; ardından kodları karşılaştırıp bilgisayarından onayla. Vazgeçersen mevcut bağlantı korunur.</string>
+    <string name="qr_replace_body">Davet geçerli. Devam edersen telefondaki kayıtlı bağlantı değişecek. Ardından kodları karşılaştırıp bilgisayarından onayla. Vazgeçersen mevcut bağlantı korunur.</string>
 </resources>

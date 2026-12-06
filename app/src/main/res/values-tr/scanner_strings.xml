@@ -10,5 +10,4 @@
     <string name="scan_flash_on">Feneri aç</string>
     <string name="scan_flash_off">Feneri kapat</string>
     <string name="scan_approval">Okutunca iki cihazdaki kodu karşılaştır ve bilgisayarından onayla.</string>
-    <string name="scan_manual">Geri dön ve daveti elle gir</string>
 </resources>
